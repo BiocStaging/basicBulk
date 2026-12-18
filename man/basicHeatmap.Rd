@@ -72,10 +72,13 @@ samples of its two groups and, for a sigTibble of DEGs, only that contrast's gen
 \item{...}{Additional arguments passed onto \link[ComplexHeatmap]{Heatmap}.}
 }
 \value{
-A \link[ComplexHeatmap:HeatmapList-class]{HeatmapList} object.
+A \link[ComplexHeatmap:HeatmapList-class]{HeatmapList} when drawn, a
+\link[ComplexHeatmap:Heatmap-class]{Heatmap} with \code{draw = FALSE}, or \code{NULL} when fewer than two
+genes remain to plot.
 }
 \description{
-Create a basic heatmap of DEGs or pathways.
+Create a basic heatmap of DEGs or pathways. The Group annotation takes its colours from
+\link{groupColors}.
 }
 \examples{
 se0 <- augere.de::loadExampleDataset()

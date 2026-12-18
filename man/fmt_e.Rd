@@ -2,7 +2,7 @@
 % Please edit documentation in R/utils-slides.R
 \name{fmt_e}
 \alias{fmt_e}
-\title{Format a number in one-significant-digit scientific notation}
+\title{Format a number in two-significant-digit scientific notation}
 \usage{
 fmt_e(x)
 }

@@ -9,7 +9,7 @@
       "name": "basicbulk",
       "source": "./skills/basicbulk",
       "description": "Guided bulk RNA-seq analysis with basicBulk",
-      "version": "0.99.0",
+      "version": "0.99.1",
       "license": "GPL-3.0-or-later",
       "strict": false,
       "skills": ["./basicbulk"]

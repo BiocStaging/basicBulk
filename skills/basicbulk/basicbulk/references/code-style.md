@@ -123,7 +123,7 @@ plot %>%
 - Use `glue::glue()` for string interpolation, especially file paths and dynamic names:
 
 ```r
-glue::glue("plots/DGE/{.y}_volcano.png")
+glue::glue("plots/DGE/{stringr::str_replace_all(.y, '[/ ]+', '_')}_volcano.png")   # a contrast name in a filename: '/' and spaces as '_'
 glue::glue("{exp} vs {control}")
 ```
 
@@ -143,7 +143,7 @@ tidyr::crossing(Region = levels(se$Region),
 
 - Build plots in a `(expression) %T>% ggplot2::ggsave(...)` pattern for simultaneous display and save.
 - Wrap ggplot chains that end with `+` in `(...)` before `%T>%`. Without parens, `%T>%` binds to the last `+` operand (e.g., `facet_nested()`), not the full plot, causing `ggsave()` to fail. This applies to any chain ending in `+ ggh4x::facet_nested(...)`, `+ ggplot2::theme(...)`, `+ ggplot2::labs(...)`, etc. (`ggh4x` is a Suggests-level package of basicBulk, installed with `dependencies = TRUE`.)
-- Use `ggsci::scale_fill_d3("category20")` and `ggsci::scale_color_d3()` as default palettes.
+- Use `ggsci::scale_fill_d3("category20")` and `ggsci::scale_color_d3()` as default palettes. Colour a custom plot's groups, or any column with more than 10 categories, with `ggplot2::scale_fill_manual(values = basicBulk::groupColors(se$Group))` (or `scale_color_manual()`; give it the full column): the colours the package plots draw, named by level, so a plot of some groups keeps each group's colour.
 - Use `ggpubr::rotate_x_text()` for angled x-axis labels.
 - Use `ggplot2::theme_bw()` as the base theme.
 

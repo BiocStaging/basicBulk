@@ -47,7 +47,7 @@ save(voomList, DGEdata, sigTibble,
      file = "RData/voom.RData")
 ```
 
-Also include `sigCountTibble`, `contrastList` or `designTibble` when they exist (`sigCountTibble` is assigned only in the design-pattern downstream visualization in `references/design-patterns.md`; SKILL.md Section 5 pipes `basicBulk::makeSigCountTibble()` inline, leaving no object to save).
+Also include `sigCountTibble`, `contrastList` or `designTibble` when they exist (`sigCountTibble` is assigned only in the design-pattern downstream visualization in `references/design-patterns.md`; SKILL.md Section 5 pipes `basicBulk::makeSigCountTibble()` inline, leaving no object to save). Pattern 4 keeps no report-level `voomList` (it lives inside `splitVoom()`), so save `save(comparisonList, DGEdata, sigTibble, file = "RData/voom.RData")`.
 
 ### After Heatmaps (Section 6)
 
@@ -78,7 +78,7 @@ run_gsea <- FALSE   # committed default: cache-load unless an input changed; the
 ##       Pattern 1      -> comparisonList
 ##       Pattern 2      -> designTibble
 ##       Patterns 3/4   -> comparisonList  AND the subset/split column NAMES (subset.factor / split vars)
-##       custom design  -> design + contrastList
+##       custom design  -> design + contrastList + gsea_fit (the per-contrast vs full-design choice)
 ##  2. The model-argument SELECTIONS: block, covariates, and dc.block are column-NAME choices you pass to
 ##     runContrast()/runVoom() (as are the Pattern 3/4 subset/split columns in 1). dc.block is a
 ##     duplicateCorrelation argument, NOT a design column, so hashing colData values alone would miss a
@@ -95,7 +95,7 @@ gsea_key <- basicBulk::cache_key(
   SummarizedExperiment::colData(se),                     # the sample set — dropping an outlier changes this
   rownames(se),                                          # the gene set
   as.matrix(SummarizedExperiment::assay(se, "counts")),  # the realized counts values (dimnames included)
-  comparisonList,                                        # <- contrast spec for THIS pattern (see 1 above; P2: designTibble; custom: design + contrastList)
+  comparisonList,                                        # <- contrast spec for THIS pattern (see 1 above; P2: designTibble; custom: design + contrastList + gsea_fit)
   BLOCK, COVARIATES, DC_BLOCK,                           # model-arg selections (column names or NULL) — catches a block/covariate/dc.block switch; P3/4: add the subset/split column names
   gsea_methods,                                          # GSEA methods — same object passed to the loop's methods = (see 3 above)
   gene.sets                                              # the gene-set collection (hashed as an object; no version token — see the key note above)
@@ -109,7 +109,7 @@ if (run_gsea || !basicBulk::load_if_fresh("RData/GSEA.RData", gsea_key)) {
 
 This key is the contract for the expression engine (`augere.gsea::runContrast()`). The opt-in stats-based engine (`augere.gsea::runPrecomputed()`) keys on its own inputs — see `references/optional-sections.md` → Stats-based GSEA.
 
-`load_if_fresh()` loads `gene.sets`/`GSEAlist` **only** when the stored key matches the current inputs; on any mismatch (or a cache with no stored key, or a missing file) it returns `FALSE` and loads nothing, so the chunk recomputes — stale can never be silently reused. `run_gsea <- TRUE` is a manual force-recompute escape hatch on top of the guard, never the only defense. The guard lives in the report code, so it fires for anyone who renders (analyst at the console, an unattended re-render) regardless of whether the skill is loaded. (The slide deck only *reads* the cache — it can't recompute — so it uses the lighter `basicBulk::assert_fresh()` mtime check + `load()`; see `references/slides.md`.) Chain it: any downstream cache keyed on GSEA output should key on the *freshly-loaded* objects so staleness can't propagate. This is the same guard the optional-section gates use (`references/optional-sections.md` → Gating expensive optional sections). When iterating on sections *below* Pathways, this guarded load already yields `gene.sets`/`GSEAlist` from the cache without re-running the GSEA loop.
+`load_if_fresh()` loads `gene.sets`/`GSEAlist` **only** when the stored key matches the current inputs; on any mismatch (or a cache with no stored key, or a missing file) it returns `FALSE` and loads nothing, so the chunk recomputes — stale can never be silently reused. `run_gsea <- TRUE` is a manual force-recompute escape hatch on top of the guard, never the only defense. The guard lives in the report code, so it fires for anyone who renders (analyst at the console, an unattended re-render) regardless of whether the skill is loaded. (The slide deck only *reads* the cache — it can't recompute — so it uses the lighter `basicBulk::assert_fresh()` mtime check + `load()`; see `references/slides.md`. On a hit, `load_if_fresh()` also sets the cache file's timestamp to now, so that check passes after a re-render with unchanged inputs.) Chain it: any downstream cache keyed on GSEA output should key on the *freshly-loaded* objects so staleness can't propagate. This is the same guard the optional-section gates use (`references/optional-sections.md` → Gating expensive optional sections). When iterating on sections *below* Pathways, this guarded load already yields `gene.sets`/`GSEAlist` from the cache without re-running the GSEA loop.
 
 ## Plot Saving Patterns
 
@@ -149,12 +149,12 @@ DGEdata %>%
 
 ### Batch Save: `purrr::iwalk()` with glue paths
 
-For plot lists where each element saves to a named file:
+For plot lists where each element saves to a named file. A filename built from a contrast or pair name replaces `/` and spaces with `_` (`stringr::str_replace_all(.y, '[/ ]+', '_')`), since a `/` in a label would point `ggsave()` at a directory that does not exist; the plot and table labels keep the readable names:
 
 ```r
 GSEAlist %>%
   basicBulk::GSEAplotList() %T>%
-  purrr::iwalk(~ ggplot2::ggsave(glue::glue("plots/GSEA/{.y}_GSEA.png"),
+  purrr::iwalk(~ ggplot2::ggsave(glue::glue("plots/GSEA/{stringr::str_replace_all(.y, '[/ ]+', '_')}_GSEA.png"),
                                  plot = .x, width = WIDTH, height = HEIGHT))
 ```
 
@@ -168,7 +168,7 @@ DGEdata %>%
   purrr::map(~ DGEdata[.x] %>%
                basicBulk::basicVolcano(style = "enhanced")) %>%
   magrittr::set_names(names(DGEdata) %>% stringr::str_remove(" vs .*")) %T>%
-  purrr::imap(~ ggplot2::ggsave(glue::glue("plots/DGE/ContrastVolcanos/{.y}_volcano.png"),
+  purrr::imap(~ ggplot2::ggsave(glue::glue("plots/DGE/ContrastVolcanos/{stringr::str_replace_all(.y, '[/ ]+', '_')}_volcano.png"),
                                 plot = .x, width = WIDTH, height = HEIGHT))
 ```
 
@@ -223,7 +223,7 @@ c("GENE_SYMBOL_1", "GENE_SYMBOL_2") %>%
 
 ## Plot Save Path Reference
 
-Default file paths by section. **Dimensions are not repeated here** — `references/plot-dimensions.md` is the single source for both chunk `fig.*` and save `width`/`height`. `N` = number of contrasts.
+Default file paths by section. **Dimensions are not repeated here** — `references/plot-dimensions.md` is the single source for both chunk `fig.*` and save `width`/`height`. `N` = number of contrasts. A `{.y}` that is a contrast or pair name goes into the filename with `/` and spaces as `_` (Batch Save above).
 
 | Section | Plot | Save Path |
 |---------|------|-----------|

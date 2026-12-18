@@ -12,8 +12,8 @@ tidyverse for analyses of (pseudo)bulk omic data.
 \seealso{
 Useful links:
 \itemize{
-  \item \url{https://github.com/genentech/basicBulk}
-  \item Report bugs at \url{https://github.com/genentech/basicBulk/issues}
+  \item \url{https://github.com/Genentech/basicBulk}
+  \item Report bugs at \url{https://github.com/Genentech/basicBulk/issues}
 }
 
 }

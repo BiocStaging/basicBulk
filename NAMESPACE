@@ -28,6 +28,7 @@ export(geneHistogram)
 export(genePlot)
 export(getHVGs)
 export(getReactome)
+export(groupColors)
 export(joinFeatures)
 export(load_if_fresh)
 export(makeDGEdata)
@@ -118,11 +119,7 @@ importFrom(forcats,
 )
 importFrom(ggpubr,rotate_x_text)
 importFrom(ggrepel,geom_text_repel)
-importFrom(ggsci,
-  pal_d3,
-  scale_color_d3,
-  scale_fill_d3
-)
+importFrom(ggsci,pal_d3)
 importFrom(glue,glue)
 importFrom(grid,
   arrow,
@@ -139,6 +136,7 @@ importFrom(magrittr,
   extract2
 )
 importFrom(msigdbr,msigdbr)
+importFrom(pals,glasbey)
 importFrom(purrr,
   imap,
   list_rbind,
@@ -154,7 +152,10 @@ importFrom(rlang,
   is_installed,
   sym
 )
-importFrom(scales,label_wrap)
+importFrom(scales,
+  alpha,
+  label_wrap
+)
 importFrom(stats,
   as.formula,
   model.matrix,

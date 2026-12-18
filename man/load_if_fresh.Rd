@@ -33,6 +33,9 @@ unattended re-render — so freshness does not depend on any external process
 being "aware" of the change. Chain it across dependent caches (each keyed on
 its freshly-computed upstream) so staleness cannot propagate through a
 cache-of-a-cache.
+
+On a hit, the file's modification time is set to now: the cache is confirmed against the current inputs, so the
+\code{\link[=assert_fresh]{assert_fresh()}} check of a slide deck that reads it passes after a report re-render with unchanged inputs.
 }
 \examples{
 se0 <- augere.de::loadExampleDataset()

@@ -4,12 +4,15 @@
 \alias{topGSEAplot}
 \title{topGSEAplot}
 \usage{
-topGSEAplot(GSEAlist, n_terms = 2)
+topGSEAplot(GSEAlist, n_terms = 2, truncate = TRUE)
 }
 \arguments{
 \item{GSEAlist}{A list of results from GSEA}
 
 \item{n_terms}{Numeric indicating number of terms per a direction from each contrast}
+
+\item{truncate}{Logical indicating whether the term labels are truncated to one line of 44 characters
+(FALSE wraps them at 45 characters); terms are selected on their full names either way, so distinct terms stay apart}
 }
 \value{
 A ggplot2

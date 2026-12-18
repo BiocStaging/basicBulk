@@ -4,7 +4,13 @@
 \alias{geneHistogram}
 \title{geneHistogram}
 \usage{
-geneHistogram(se, geneSymbol = NULL, assay = "logCPM", palette = "category20")
+geneHistogram(
+  se,
+  geneSymbol = NULL,
+  assay = "logCPM",
+  palette = "category20",
+  lineColor = "black"
+)
 }
 \arguments{
 \item{se}{A \link[SummarizedExperiment:SummarizedExperiment-class]{SummarizedExperiment} object}
@@ -13,7 +19,9 @@ geneHistogram(se, geneSymbol = NULL, assay = "logCPM", palette = "category20")
 
 \item{assay}{Assay from se to use}
 
-\item{palette}{Character specifying palette name for \link[ggsci]{scale_color_d3}}
+\item{palette}{Character specifying the \link[ggsci]{pal_d3} palette for up to 10 groups (see \link{groupColors})}
+
+\item{lineColor}{Character specifying the color of the mean expression line for \code{geneSymbol}}
 }
 \value{
 A ggplot

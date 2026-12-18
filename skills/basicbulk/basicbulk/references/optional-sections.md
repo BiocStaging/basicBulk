@@ -84,13 +84,13 @@ tidyr::crossing(x = names(DGEdata),
 
 `filter(x != y)` drops only the self-comparisons (a contrast against itself, trivially `r = 1`); `prepareCor()` builds the full symmetric matrix and `corTriplot()` keeps the lower triangle.
 
-**`cd` must carry a `Group` column whose levels match the stripped contrast tokens.** `prepareCor()` factors the contrast names (after stripping `" vs .*"`) against `levels(cd$Group)`; `cd` has no default, so always pass it (normally `SummarizedExperiment::colData(se)`). In a compound-group design — where the contrasts are built on a combined factor (e.g. `sampleGroup` like `"DrugA 50nM"`) but `colData(se)$Group` holds only the bare molecule (`"DrugA"`) — the stripped tokens fall outside `levels(Group)`, every cell goes `NA`, and `corTriplot()` errors on the empty matrix. Pass the matching factor explicitly: `... %>% basicBulk::prepareCor(DGEdata = DGEdata, cd = SummarizedExperiment::colData(se) %>% as.data.frame() %>% dplyr::mutate(Group = COMPOUND_GROUP_FACTOR))`.
+**`cd` must carry a `Group` column whose levels match the stripped contrast tokens.** `prepareCor()` factors the contrast names (after stripping `" vs .*"`) against `levels(cd$Group)`; `cd` has no default, so always pass it (normally `SummarizedExperiment::colData(se)`). In a compound-group design — where the contrasts are built on a combined factor (e.g. `sampleGroup` like `"DrugA 50nM"`) but `colData(se)$Group` holds only the bare molecule (`"DrugA"`) — the stripped tokens fall outside `levels(Group)`, every cell goes `NA`, and `corTriplot()` errors on the empty matrix. Pass the matching factor explicitly: `... %>% basicBulk::prepareCor(DGEdata = DGEdata, cd = SummarizedExperiment::colData(se) %>% as.data.frame() %>% dplyr::mutate(Group = COMPOUND_GROUP_FACTOR))`. In Patterns 3 and 4 the contrast tokens carry the subset or split prefix, so the matching factor is `interaction(forcats::as_factor(SUBSET_COL), Group, sep = ":", lex.order = TRUE, drop = TRUE)` (Pattern 4: `interaction(forcats::as_factor(SPLIT_COL_1), forcats::as_factor(SPLIT_COL_2), Group, sep = ":", lex.order = TRUE, drop = TRUE)`), the control level included; it orders the triangle by subset, then `Group` level, as the contrasts are ordered.
 
 ### Split by control (ask only when it applies)
 
 A contrast's logFC is measured relative to its control, so the control structure shapes how the overview triangle should be read:
 
-- When several contrasts **share one control**, their logFCs sit on a common baseline — correlations among them compare treatment effects directly.
+- When several contrasts **share one control**, they are correlated by construction through that baseline (its sampling noise is common to all of them), so their r runs higher than between contrasts with different controls: compare like with like.
 - When contrasts have **different controls**, a single triangle correlates across differing baselines as well as treatment effects.
 
 Neither is universally the "right" or "wrong" view — which one the analyst wants is project-dependent. So detect the structure and **ask** rather than guess. Derive each contrast's control from the text after `" vs "`:
@@ -252,64 +252,10 @@ with a warning.
 
 Ask the user if they want scores for specific pathways. Either reuse the vector chosen for the Pathways heatmap, name them
 explicitly, or — when the top enrichments are dominated by a **redundant family** (e.g. many near-duplicate
-ribosome/translation pathways crowding out distinct themes) — select a diverse, non-redundant set programmatically:
+ribosome/translation pathways crowding out distinct themes) — select a diverse, non-redundant set with
+`selectDiversePathways()`, defined in the Pathways heatmap build chunk (SKILL.md Section 10):
 
 ```r
-# Greedy, redundancy-aware pathway selection. Ranks significant pathways
-# (FDR < 0.05) by best FDR across contrasts, then keeps a pathway only if its
-# gene-membership Jaccard overlap with EVERY already-kept pathway is below
-# jaccard_cutoff. This keeps one representative per redundant family and fills the
-# remaining slots, up to n, with the most distinct themes. Returns FEWER than n if
-# too few distinct pathways exist (diversity is preferred over hitting the count;
-# raise jaccard_cutoff or name pathways explicitly if you need more). n is the
-# analysis's choice. REACTOME names are assumed (basicBulk::getReactome()).
-selectDiversePathways <- function(GSEAlist, gene.sets, n = 6, jaccard_cutoff = 0.2) {
-  ranked <- GSEAlist %>%
-    dplyr::bind_rows(.id = "contrast") %>%
-    dplyr::filter(FDR < 0.05) %>%
-    # group_by Direction keeps a pathway significant in both directions as two
-    # candidates; the duplicate is harmlessly rejected later by self-Jaccard = 1.
-    dplyr::group_by(Term, Direction) %>%
-    dplyr::summarise(minFDR = min(FDR), .groups = "drop") %>%
-    dplyr::arrange(minFDR) %>%
-    dplyr::mutate(setName = Term %>%
-                    paste0("REACTOME_", .) %>%
-                    stringr::str_replace_all(" ", "_"))
-
-  # The display Term -> collection setName round-trip should be lossless. Warn
-  # (rather than silently drop) if a significant pathway fails to map back to
-  # gene.sets, so a future collection change can't quietly skew the selection.
-  unmatched <- setdiff(ranked$setName, names(gene.sets))
-  if (length(unmatched) > 0) {
-    cli::cli_warn(c("!" = "selectDiversePathways dropped {length(unmatched)} pathway name(s) not found in gene.sets:",
-                    unmatched %>% purrr::set_names(rep("*", length(.)))))
-  }
-
-  ranked <- ranked %>%
-    dplyr::filter(setName %in% names(gene.sets))
-
-  memberList <- gene.sets[ranked$setName] %>%
-    as.list() %>%
-    purrr::map(as.character)
-
-  jaccard <- function(a, b) {
-    if (length(union(a, b)) == 0) return(0)
-    length(intersect(a, b)) / length(union(a, b))
-  }
-
-  # Greedy walk down the FDR-ranked list; sequential dependency on `kept` plus an
-  # early break make an explicit loop clearer here than purrr::reduce.
-  kept <- character(0)
-  for (sn in ranked$setName) {
-    if (length(kept) == 0 ||
-        max(purrr::map_dbl(kept, ~ jaccard(memberList[[sn]], memberList[[.x]]))) < jaccard_cutoff) {
-      kept <- c(kept, sn)
-    }
-    if (length(kept) >= n) break
-  }
-  kept
-}
-
 scorePathways <- selectDiversePathways(GSEAlist, gene.sets, n = 3)
 ```
 

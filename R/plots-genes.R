@@ -50,8 +50,8 @@ boxPlot <- function(data,
       ggplot2::aes(text = Sample)
   }else if(plotly == FALSE){
     p1 <- p1 +
-      ggsci::scale_color_d3("category20") +
-      ggsci::scale_fill_d3("category20")
+      ggplot2::scale_color_manual(values = basicBulk::groupColors(data[[color]]),
+                                  na.value = NA)
   }
 
   return(p1)
@@ -111,10 +111,12 @@ dotPlot <- function(data,
   }else if(plotly == FALSE){
     if(shape == 21){
       p1 <- p1 +
-        ggsci::scale_fill_d3("category20")
+        ggplot2::scale_fill_manual(values = basicBulk::groupColors(data[[color]]),
+                                   na.value = NA)
     }else if(shape != 21){
       p1 <- p1 +
-        ggsci::scale_color_d3("category20")
+        ggplot2::scale_color_manual(values = basicBulk::groupColors(data[[color]]),
+                                    na.value = NA)
     }
   }
 
@@ -308,13 +310,13 @@ genePlot <- function(se,
 #' @inheritParams genePlot
 #' @param se A \link[SummarizedExperiment:SummarizedExperiment-class]{SummarizedExperiment} object
 #' @param geneSymbol An optional character vector specifying the gene to draw a mean expression line for
-#' @param palette Character specifying palette name for \link[ggsci]{scale_color_d3}
+#' @param palette Character specifying the \link[ggsci]{pal_d3} palette for up to 10 groups (see \link{groupColors})
+#' @param lineColor Character specifying the color of the mean expression line for \code{geneSymbol}
 #' @return A ggplot
 #' @import ggplot2
 #' @importFrom SummarizedExperiment assays assay
 #' @importFrom dplyr group_by summarise ungroup filter
 #' @importFrom rlang sym
-#' @importFrom ggsci scale_fill_d3
 #' @importFrom ggpubr rotate_x_text
 #' @importFrom cli cli_warn
 #' @importFrom magrittr %>%
@@ -328,7 +330,8 @@ genePlot <- function(se,
 geneHistogram <- function(se,
                           geneSymbol = NULL,
                           assay = "logCPM",
-                          palette = "category20"){
+                          palette = "category20",
+                          lineColor = "black"){
 
   stopifnot(assay %in% names(SummarizedExperiment::assays(se)))
 
@@ -339,14 +342,19 @@ geneHistogram <- function(se,
     dplyr::ungroup() %>%
     ggplot2::ggplot(ggplot2::aes(x = mean,
                                  fill = Group)) +
-    ggplot2::geom_bar(color = "black",
-                      linewidth = 0.05) +
-    ggplot2::scale_x_binned(breaks = seq(floor(min(SummarizedExperiment::assay(se, assay), na.rm = TRUE)),
-                                         ceiling(max(SummarizedExperiment::assay(se, assay), na.rm = TRUE)),
-                                         by = 1)) +
+    ggplot2::geom_histogram(binwidth = 1,
+                            boundary = 0,
+                            color = "black",
+                            linewidth = 0.05) +
+    ggplot2::scale_x_continuous(breaks = seq(floor(min(SummarizedExperiment::assay(se, assay), na.rm = TRUE)),
+                                             ceiling(max(SummarizedExperiment::assay(se, assay), na.rm = TRUE)),
+                                             by = 1),
+                                minor_breaks = NULL) +
     ggplot2::facet_wrap(~Group) +
-    ggsci::scale_fill_d3(palette = palette,
-                         alpha = 0.8) +
+    ggplot2::scale_fill_manual(values = basicBulk::groupColors(se$Group,
+                                                               palette = palette,
+                                                               alpha = 0.8),
+                               na.value = NA) +
     ggplot2::theme_bw() +
     ggplot2::theme(legend.position = "none") +
     ggplot2::scale_y_continuous(expand = c(0,0,0.05,0)) +
@@ -371,7 +379,7 @@ geneHistogram <- function(se,
       ggplot2::geom_vline(data = stats,
                           ggplot2::aes(xintercept = mean,
                                        color = "Group"),
-                          color = "firebrick",
+                          color = lineColor,
                           linetype = "dashed")
   }
 

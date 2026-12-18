@@ -10,7 +10,7 @@ Use these default R Markdown chunk dimensions when generating basicBulk reports.
 | `basicMA` | N<=2: 6, N<=4: 9, N>=5: 12 | 6 for single, 4 for faceted | | Same scaling as volcano |
 | `basicHeatmap` | 7 | 6 | | Per-contrast heatmaps can be narrower in width (6) |
 | `basicUpset` | N<=3: 9, N>=4: 12 | N<=3: 6, N>=4: 8 | | Overlaps section, UpSet tab; scales with contrast count |
-| Overlap Expression (`genePlot`) | 9 | 6 | `ncol = 3` | Overlaps section; top shared genes as a dot grid, scale height with gene count |
+| Overlap Expression (`genePlot`) | 12 | `overlapHeight` | `ncol = 3` | Overlaps section; the top shared genes (`N_TOP_OVERLAP`, e.g. 12) as a dot grid; `overlapHeight` = 2.25 in per row of 3 panels, at least 3 (SKILL.md Section 7) |
 | `gg4way` | 5.5 | 6 | | Fixed; one plot per tab |
 | `corTriplot` | 4 | 2.75 | | LogFC Correlations Overview; compact by default — keep it small, do not enlarge at low/moderate N (this is the default that renders right). Resize up (toward ~9×8.5) only when a genuinely high contrast count makes the cells unreadable, or split by control instead |
 | `gg4way` combined grid | 12 | scales with rows | | Optional small-N grid (`N<=4`); height ~4 per row of panels |
@@ -23,12 +23,12 @@ Use these default R Markdown chunk dimensions when generating basicBulk reports.
 
 ## High-cardinality categorical legends
 
-Past ~20 categories the `ggsci` d3 palette runs out of distinct colours **and** a default legend overflows the figure edges. These are two separate problems — fix both:
+Past 10 categories the `ggsci` d3 palette runs out of distinct colours, and past ~20 a default legend also overflows the figure edges. These are two separate problems. The package plots switch their colours on their own but still need the layout fix past ~20 categories; a custom plot needs both fixes:
 
-- **Colour:** switch from `ggsci::scale_*_d3()` to `pals::glasbey()` (up to ~32 distinct colours), e.g. `ggplot2::scale_color_manual(values = pals::glasbey(nlevels(f)) %>% purrr::set_names(levels(f)))`.
+- **Colour:** past 10 categories switch from `ggsci::scale_*_d3()` to `basicBulk::groupColors()` (`pals::glasbey()` colours named by level), e.g. `ggplot2::scale_color_manual(values = basicBulk::groupColors(f))`.
 - **Layout:** a palette swap alone still overflows — force a fixed wrap and shrink the keys so a wide legend fits: `+ ggplot2::guides(<aes> = ggplot2::guide_legend(ncol = N, theme = ggplot2::theme(legend.byrow = TRUE))) + ggplot2::theme(legend.text = ggplot2::element_text(size = 7), legend.key.size = grid::unit(9, "pt"))`, and give the figure enough width/height for the legend strip.
 
-Both are needed past ~20 categories (e.g. 20+ crossed groups, or a dozen long treatment names).
+The colour switch is needed past 10 categories, and the layout fix too past ~20 categories (e.g. 20+ crossed groups) or with a dozen long treatment names.
 
 Use `fig.show="hide"` for chunks that produce plots as side effects, including `augere.de::runVoom()`, `augere.gsea::runContrast()` and `augere.gsea::runPrecomputed()`.
 

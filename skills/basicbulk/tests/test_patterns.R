@@ -1,5 +1,6 @@
 # Checks that the design-pattern recipes in references/design-patterns.md produce the expected contrasts
-# (count, names, and direction) on mock SummarizedExperiments. Needs basicBulk and augere.de installed.
+# (count, names, and direction) on mock SummarizedExperiments, and the custom-design route's fitted samples and
+# designs. Needs basicBulk and augere.de installed.
 # Run with: Rscript skills/basicbulk/tests/test_patterns.R
 library(basicBulk)
 library(SummarizedExperiment)
@@ -224,4 +225,97 @@ stopifnot(length(DGEdata4u) == 6,
           all(stringr::str_detect(names(DGEdata4u), " vs Vehicle$")))
 
 # =============================================================================
+# =============================================================================
+# Custom design: averaged controls, an unused group, a fixed block with non-syntactic levels
+# =============================================================================
+cat("\n=== Custom design ===\n")
+
+cd6 <- tibble::tibble(Group = factor(rep(c("NTC1", "NTC2", "Unused", "DrugA", "DrugB"), each = 4),
+                                     levels = c("NTC1", "NTC2", "Unused", "DrugA", "DrugB")))
+se6 <- make_mock_se(cd6)
+se6$`Plate ID` <- factor(rep(c("Plate 1", "Plate 2"), times = 10))   # a column name with a space
+
+dge_samples <- "used_groups"
+
+contrastVector <- glue::glue("{make.names(c('DrugA', 'DrugB'))} - {control}",
+                             control = make.names(c("NTC1", "NTC2")) %>%
+                               glue::glue_collapse(sep = " + ") %>%
+                               paste0("(", ., ")/", 2)) %>%
+  as.character() %>%
+  purrr::set_names(glue::glue("{c('DrugA', 'DrugB')} vs Control"))
+
+stopifnot(!anyDuplicated(make.names(levels(se6$Group))))
+
+usedGroups <- limma::makeContrasts(contrasts = contrastVector,
+                                   levels = make.names(levels(se6$Group))) %>%
+  {rownames(.)[rowSums(. != 0) > 0]}
+
+seFit <- se6 %>%
+  {if(dge_samples == "used_groups"){
+    dplyr::filter(., make.names(Group) %in% usedGroups) %>%
+      dplyr::mutate(Group = forcats::fct_drop(Group))
+  }else{
+    .
+  }}
+
+design <- seFit %>%
+  SummarizedExperiment::colData() %>%
+  tibble::as_tibble(.name_repair = make.names) %>%
+  droplevels() %>%
+  stats::model.matrix(object = ~ 0 + Group + Plate.ID, data = .)
+
+colnames(design) <- make.names(stringr::str_remove(colnames(design), "^Group"))
+
+stopifnot("design is not full rank on the fitted samples" = qr(design)$rank == ncol(design))
+
+contrastList <- contrastVector %>%
+  purrr::map(~ limma::makeContrasts(contrasts = ., levels = design))
+
+voomList6 <- seFit %>%
+  augere.de::runVoom(design = design,
+                     contrasts = contrastList,
+                     assay = "counts",
+                     output.dir = tempfile(),
+                     save.results = FALSE) %>%
+  magrittr::extract2("results")
+
+cat("Custom design contrasts:", length(voomList6), "\n")
+cat("Used groups:", paste(usedGroups, collapse = ", "), "| fitted samples:", ncol(seFit), "\n")
+stopifnot(identical(sort(usedGroups), sort(c("NTC1", "NTC2", "DrugA", "DrugB"))),
+          ncol(seFit) == 16,
+          identical(colnames(design), c("NTC1", "NTC2", "DrugA", "DrugB", "Plate.IDPlate.2")),
+          identical(names(se6 %>% basicBulk::makeDGEdata(voomList6)), c("DrugA vs Control", "DrugB vs Control")))
+
+# The per-contrast GSEA rebuild keeps the block term (design[keep, used] would drop it)
+designContrast <- contrastList %>%
+  purrr::imap(~ {
+    used <- rownames(.x)[.x[, 1] != 0]
+    # the mixed answer (all samples for the DGE): the whole se6, whose column names keep their spaces
+    seContrast <- se6[, make.names(se6$Group) %in% used]
+    cdContrast <- seContrast %>%
+      SummarizedExperiment::colData() %>%
+      tibble::as_tibble(.name_repair = make.names) %>%   # syntactic names, as in the design formula
+      droplevels()
+    terms <- c("Plate.ID") %>%
+      purrr::keep(~ dplyr::n_distinct(cdContrast[[.x]]) > 1)
+    designContrast <- cdContrast %>%
+      stats::model.matrix(object = stats::reformulate(c("0", "Group", terms)), data = .)
+    colnames(designContrast) <- make.names(stringr::str_remove(colnames(designContrast), "^Group"))
+    designContrast
+  })
+stopifnot(identical(colnames(designContrast[["DrugA vs Control"]]), c("NTC1", "NTC2", "DrugA", "Plate.IDPlate.2")),
+          all(purrr::map_lgl(designContrast, ~ qr(.x)$rank == ncol(.x))),
+          nrow(limma::makeContrasts(contrasts = contrastVector[["DrugA vs Control"]],
+                                    levels = designContrast[["DrugA vs Control"]])) == 4)
+
+# Rank check: when only the unused group links the two plates, the used-group design is not full rank
+cd6r <- tibble::tibble(Group = factor(rep(c("NTC1", "NTC2", "Unused", "DrugA", "DrugB"), each = 4),
+                                      levels = c("NTC1", "NTC2", "Unused", "DrugA", "DrugB")),
+                       Plate = factor(c(rep("Plate 1", 8), rep(c("Plate 1", "Plate 2"), 2), rep("Plate 2", 8))))
+designR <- cd6r %>%
+  dplyr::filter(Group != "Unused") %>%
+  droplevels() %>%
+  stats::model.matrix(object = ~ 0 + Group + Plate, data = .)
+stopifnot(qr(designR)$rank < ncol(designR))
+
 cat("\n=== ALL PATTERNS PASS ===\n")

@@ -24,7 +24,7 @@ From the package root:
 - `R/normalize.R`: `tidySE()`. `R/utils-DGE.R`: `makeDGEdata()`, `makeSigTibble()`, `makeSigCountTibble()`,
   `joinFeatures()`. `R/GSEA.R`: `getReactome()`, `tidyGSEAlist()`, GSEA plots and table, `makePathwayTibble()`.
   `R/plots-*.R`: PCA, gene (`genePlot()` also plots gene set scores), volcano, MA, DEG bar, heatmap, UpSet and
-  logFC-correlation plots.
+  logFC-correlation plots, and `groupColors()` (`R/plots-colors.R`).
 - `R/utils-knit.R`: report helpers (the `print*Tibble()` tables, `printPlots()`, `printHeatmaps()`).
   `R/utils-slides.R`: cache helpers for the skill's reports and slides (`save_cache()`, `load_if_fresh()`,
   `assert_fresh()`).
@@ -80,10 +80,11 @@ Match the existing code exactly: magrittr `%>%`/`%T>%`; fully qualified calls (`
 `purrr::list_rbind()`); pipe conditionals as `{if(cond){ ... }else{ . }}`; bare column names and `.`, not `.data`;
 braced, cuddled `if(){}else{}`; `dplyr::recode_values()`/`dplyr::replace_values()` for value recoding; `== TRUE`;
 `%||%`; `forcats::as_factor()`; no unnecessary temporary variables; continuation arguments aligned under the first
-argument. Colours are `MetBrewer::met.brewer()` calls, not pasted hex values. A Suggests package used in package code
-is guarded with `stopifnot(rlang::is_installed("pkg"))` where it is used. Use the current tidyverse/ggplot2 calls:
-`ggplot2::labs()` for titles, `tidyr::separate_wider_delim()`, `scales::label_*()`, and guide styling through the
-guide's `theme =` argument.
+argument. Colours are `MetBrewer::met.brewer()` calls, not pasted hex values; group colours come from
+`basicBulk::groupColors()`, on the aesthetic the plot maps. A Suggests package used in package code is guarded with
+`stopifnot(rlang::is_installed("pkg"))` where it is used. Use the current tidyverse/ggplot2 calls: `ggplot2::labs()`
+for titles, `tidyr::separate_wider_delim()`, `scales::label_*()`, and guide styling through the guide's `theme =`
+argument.
 
 ## Gotchas
 
@@ -122,8 +123,8 @@ guide's `theme =` argument.
 - BiocStyle draws every figure at a fixed width (wider with `fig.wide = TRUE`, about half with `fig.small = TRUE`), so
   `fig.width` sets only the shape and the relative size of text and points: most figures are 6 in wide, and a wider one
   shrinks its text.
-- Do not truncate `Term` before `GSEAplotList()`: `GSEAplot()` truncates only the axis labels (45 characters), so
-  distinct terms stay apart.
+- Do not truncate `Term` before `GSEAplotList()` or `topGSEAplot()`: they shorten only the axis labels (`GSEAplot()` at
+  45 characters; `topGSEAplot()` at 44, or wraps at 45 with `truncate = FALSE`), so distinct terms stay apart.
 - `comparisonList` pairs each `Group` level with the first level as the reference (`c(X, reference)`), in level order,
   as the skill builds it; chunks that take a contrast by position (`extract2(1)`) depend on that order.
 - One `corTibble` (both orders of each pair) feeds `corTriplot()`; the correlation table and the 4-way grid use one

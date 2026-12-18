@@ -56,12 +56,19 @@ Do not generate a template before completing data inspection and design classifi
 2. Ask for the input: a SummarizedExperiment (an `.rds` path, or an object in an R session, which is saved to `.rds` first), or a counts table plus a sample sheet to build into one (see Data Inspection). Also ask once for a study title and a one-line study description (they become `PROJECT_TITLE` and `STUDY_DESCRIPTION` in Section 1).
 3. Inspect the dataset with R and summarize sample metadata, group values, likely design variables, and possible controls, and check the input contract (see Data Inspection).
 4. Confirm the group column, factor level order, and control group. Control must be the first factor level.
-5. Determine organism from the SE metadata (if recorded) or ask the user: `"Homo sapiens"` or `"Mus musculus"`, the organisms `basicBulk::getReactome()` supports (mouse Reactome sets are the human MSigDB collection mapped by orthology). Then complete the `symbol` column if it is missing (Data Inspection → Gene annotation).
+5. Determine organism from the SE metadata (if recorded) or ask the user: `"Homo sapiens"` or `"Mus musculus"`, the organisms `basicBulk::getReactome()` supports (mouse Reactome sets are the human MSigDB collection mapped by orthology). Then add or complete the `symbol` column if it is missing or has NA or empty values (Data Inspection → Gene annotation).
 6. Ask about outliers, metadata subsetting, blocking variables, numeric covariates, repeated-measures `dc.block`, and batch handling. (Outliers are also caught proactively at the QC checkpoint, where you scan the QC metrics yourself rather than relying on the user to name them — see **QC Outlier Scan** in Section 2.) For a Batch column, the batch-handling question offers two options that differ only in the stats parameter — Option A (`dc.block = "Batch"`) or Option B (fixed `block = "Batch"`); both use `adjustBatch = TRUE` in `tidySE`. See Batch Handling.
 7. Ask whether the user wants custom logFC or FDR cutoffs. If not specified, omit cutoff arguments.
 8. Ask whether to strip control group names from plot labels. Default is to strip: volcano, MA, heatmap, and Overlaps (UpSet) plots use `purrr::set_names(names(.) %>% stringr::str_remove(" vs .*"))` inline for cleaner facet/tab titles. If the user asks to keep full names, omit the `set_names()` call on those plots. `DGEdata` itself always retains full contrast names (needed by the LogFC Correlations section and other functions).
 9. Ask which optional sections to include: gene plots, gene set scores, stats-based GSEA (replaces the default GSEA engine), and a slide deck. (The LogFC Correlations section auto-includes when there are 2+ contrasts — do not ask. If the contrasts span ≥ 2 controls each anchoring ≥ 2 contrasts, ask only the split-by-control question; see the LogFC Correlations section below.)
 10. Classify the experimental design as Pattern 1, Pattern 2, Pattern 3, Pattern 4, or custom design; then generate or guide through sections in the required order below.
+    **Custom design: ask which samples the fits use** (both modes, at the custom-design confirmation; recipe in `references/design-patterns.md`, Custom Design Matrix). Ask only the half whose answer changes a fit: the DGE half when some group is used by no contrast; the GSEA half when some contrast leaves out a group and GSEA is expression-based (with stats-based GSEA the pathway test reuses the DGE statistics, so only the DGE half is asked). Ask nothing when neither applies. Contrasts not written in group means (e.g. an interaction coefficient) fit all samples, with no question. When it applies, ask and wait for the answer before writing the report. Name the groups each half leaves out, explain the choice in these words, and offer four answers (default, all samples, mixed, or run both and compare), with your recommendation in the same plain words:
+    - "Standard comparisons fit only the groups each test needs. A custom design does not do that by itself, so the report has to choose which samples the gene-level test (DGE) and each comparison's pathway test (GSEA) use."
+    - "**Default:** the DGE uses only the groups the comparisons use, and each comparison's GSEA uses only its own groups. Groups left out cannot affect how variable each gene looks to that test; the cost is fewer samples to estimate that variability from."
+    - "**All samples:** every sample in the DGE fit helps estimate how variable each gene is, which steadies the estimates and gives the DGE and GSEA one shared model, but a left-out group that behaves differently (more variable, or with outliers) then affects every comparison. It suits studies whose other groups behave like the compared ones, or that share a batch which more samples model better. Each comparison still only compares its own groups, but with a batch or block term in the model, every sample also helps estimate that batch effect, which each comparison is adjusted for."
+    - "The two can be mixed (all samples for the DGE, each comparison's own groups for its GSEA). I can also run both and compare the numbers of changed genes and pathways per comparison, and their overlap."
+    When only one half is asked, say only that half's part of these sentences and leave out the mixed answer. Then set
+    `dge_samples` and `gsea_fit` in the code from the answer.
 
 ## Analysis CLAUDE.md
 
@@ -101,7 +108,6 @@ Once the design and optional sections are settled (Required Workflow step 10), r
 | Counts + sample sheet input (symbol mapping) | `org.Hs.eg.db` / `org.Mm.eg.db` |
 | Batch correction (`adjustBatch = TRUE`) | `sva` |
 | Pattern 3/4 nested facets | `ggh4x` |
-| Pathways heatmap tab with two or more pathways (the recipe default), or a palette for more than 20 categories (`pals::glasbey()`) | `pals` |
 | Parallel GSEA (many contrasts) | `furrr`, `future`, `parallelly` |
 | Stats-based GSEA with `fgsea` | `fgsea` |
 | Combined gg4way grid (optional) | `patchwork` |
@@ -191,6 +197,8 @@ cat("assays:", SummarizedExperiment::assayNames(se0), "\n")
 cat("counts assay, finite and non-negative:", has_counts && is.numeric(counts) && all(is.finite(counts)) && all(counts >= 0), "\n")
 cat("unique non-empty IDs | genes:", ids_ok(rownames(se0)), "| samples:", ids_ok(colnames(se0)), "\n")
 cat("rowData columns:", names(SummarizedExperiment::rowData(se0)), "\n")
+symbols <- SummarizedExperiment::rowData(se0)$symbol
+cat("NA or empty symbols:", sum(is.na(symbols) | !nzchar(symbols)), "\n")
 cat("rowData ID == rownames:", identical(SummarizedExperiment::rowData(se0)$ID, rownames(se0)), "\n")
 cat("unversioned Ensembl gene IDs:", all(grepl("^ENS[A-Z]*G[0-9]+$", rownames(se0))), "\n")
 print(head(rownames(se0)))
@@ -199,7 +207,7 @@ print(head(rownames(se0)))
 
 Replace `SE_PATH_HERE` with the user's path and `GROUP_COL` with the group column. Default group column is `"Group"`, but ask if unclear.
 
-Fix only what needs no guessing — add `SummarizedExperiment::rowData(se0)$ID <- rownames(se0)` when `ID` is missing, and add `symbol` once the organism is confirmed (Gene annotation, below) — then re-save the `.rds`. For anything else (no `counts` assay, non-count values, duplicated or empty IDs, versioned or non-Ensembl rownames), stop and ask the user how to proceed.
+Fix only what needs no guessing — add `SummarizedExperiment::rowData(se0)$ID <- rownames(se0)` when `ID` is missing, and add or complete `symbol` once the organism is confirmed (Gene annotation, below) — then re-save the `.rds`. For anything else (no `counts` assay, non-count values, duplicated or empty IDs, versioned or non-Ensembl rownames), stop and ask the user how to proceed.
 
 **Branch B — a counts table plus a sample sheet.** Read the counts with the gene IDs as rownames (`row.names = 1`) and `check.names = FALSE` so the IDs and sample names survive unchanged, match the sheet to the count columns by an explicit key column, and reject duplicated or unmatched keys (adapt the readers to the file type):
 
@@ -222,17 +230,24 @@ saveRDS(se0, "SE_PATH_HERE.rds")
 
 Then run the Branch A inspection on the saved `.rds`, so both branches are checked against the same contract.
 
-**Gene annotation (after the organism is confirmed, Required Workflow step 5).** When `symbol` is missing, map it from the Ensembl IDs and fill unmapped genes with their ID, then re-save:
+**Gene annotation (after the organism is confirmed, Required Workflow step 5).** When `symbol` is missing, map it from the Ensembl IDs; when it is missing or has NA or empty values, fill those genes with their ID (a symbol the SE already has is kept), then re-save:
 
 ```bash
 Rscript -e '
 library(basicBulk)
 organism <- "ORGANISM"
 se0 <- readRDS("SE_PATH_HERE.rds")
-symbols <- {if(organism == "Homo sapiens"){org.Hs.eg.db::org.Hs.eg.db}else{org.Mm.eg.db::org.Mm.eg.db}} %>%
-  AnnotationDbi::mapIds(keys = rownames(se0), keytype = "ENSEMBL", column = "SYMBOL", multiVals = "first") %>%
-  unname()
-SummarizedExperiment::rowData(se0)$symbol <- dplyr::case_when(is.na(symbols) ~ rownames(se0),   # NA symbols fall back to the ID
+symbols <- SummarizedExperiment::rowData(se0)$symbol
+if (is.null(symbols)) {
+  orgdb <- switch(organism,
+                  "Homo sapiens" = org.Hs.eg.db::org.Hs.eg.db,
+                  "Mus musculus" = org.Mm.eg.db::org.Mm.eg.db,
+                  stop("Gene annotation supports Homo sapiens or Mus musculus, not ", organism))
+  symbols <- orgdb %>%
+    AnnotationDbi::mapIds(keys = rownames(se0), keytype = "ENSEMBL", column = "SYMBOL", multiVals = "first") %>%
+    unname()
+}
+SummarizedExperiment::rowData(se0)$symbol <- dplyr::case_when(is.na(symbols) | !nzchar(symbols) ~ rownames(se0),   # NA or empty symbols fall back to the ID
                                                               .default = symbols)
 saveRDS(se0, "SE_PATH_HERE.rds")
 '
@@ -270,7 +285,7 @@ When a Batch column is detected, recode the source variable to a colData column 
 
 **The options differ in one place only: the statistics parameter.**
 
-**Option A — `dc.block`.** `augere.de::runVoom()` and `augere.gsea::runContrast()` get `dc.block = "Batch"` (no `block`). Batch enters the model as a consensus intra-block correlation passed to `lmFit` — not a design column.
+**Option A — `dc.block`.** `augere.de::runVoom()` and `augere.gsea::runContrast()` get `dc.block = "Batch"` (no `block`). Batch enters the model as a consensus intra-block correlation passed to `lmFit` — not a design column. In `runContrast()` the block and that correlation also go into its voom weights, and camera's test uses those weights (camera itself takes no block argument), so the correlation does reach the gene set test.
 
 **Option B — fixed block.** `runVoom()` and `runContrast()` get `block = "Batch"`. Batch is a fixed effect in the design. (For a **custom design**, `block =` is bypassed — add `+ Batch` to the model matrix instead; see `references/design-patterns.md`.)
 
@@ -295,8 +310,9 @@ Read `references/design-patterns.md` before generating `comparisonList`, `voomLi
 The rendered HTML report is a reference document, not an essay — keep to this house style. Concretely:
 
 - **Section intros are 1–2 sentences, descriptive and methodological** — what the analysis does and what
-  a plot shows ("The loadings represent the most positively (red) and negatively (blue) correlated genes
-  with each PC."), with the tool/package cited and linked. Not a paragraph, not a subtitle, not a blockquote.
+  a plot shows ("The loadings plot shows the five genes with the largest positive (red) and the five with
+  the largest negative (blue) loadings on PC1 and PC2."), with the tool/package cited and linked. Not a
+  paragraph, not a subtitle, not a blockquote.
 - **No interpretation in the report prose.** Don't rank findings, call a result strong / clean /
   concerning, draw biological conclusions, or give a safety verdict in the report text. The tables and
   figures carry the results; the reader draws the conclusions. Interpretation is the slide deck's job,
@@ -488,24 +504,33 @@ Pass `assay = plotAssay` to every expression plot below and in the later section
 
 **Pattern 3/4 note:** The visualization code below is for Pattern 1/2. For Pattern 3, read `references/design-patterns.md` "Pattern 3 Downstream Visualization" — `tidyContrasts()` + `ggh4x::facet_nested()` for the volcano and MA grids (the volcano is `basicVolcano()` plus the count-layer step, which adds the `tidyContrasts()` columns to its DEG-count label layer before re-faceting), `ggplot2::facet_wrap()` for its other plots, and pre-filtered heatmaps. For Pattern 4, read "Pattern 4 Downstream Visualization" — `basicVolcano()` plus the same count-layer step, `tidyContrasts()` + `ggh4x::facet_nested()`, and pre-filtered heatmaps.
 
-R Markdown header: `# Volcano Plots {.tabset .tabset-pills}`. DEG Magnitude, Volcano Grid, and MA Grid each get a `##` tab.
+R Markdown header: `# Volcano Plots {.tabset .tabset-pills}`. DEG Magnitude, Volcano Grid, and MA Grid each get a `##` tab. `WIDTH`/`HEIGHT` in a chunk header stand for that plot's values in `references/plot-dimensions.md`.
 
-```r
+````markdown
 ## DEG Magnitude
+
+```{r deg-magnitude, fig.width=WIDTH, fig.height=HEIGHT}
 sigTibble %>%
   basicBulk::makeSigCountTibble() %>%
   basicBulk::DEGbar()
+```
 
 ## Volcano Grid
+
+```{r volcano-grid, fig.width=WIDTH, fig.height=HEIGHT}
 DGEdata %>%
   purrr::set_names(names(.) %>% stringr::str_remove(" vs .*")) %>%
   basicBulk::basicVolcano(style = "enhanced")   # basicBulk's OWN ggplot2 volcano styling — NOT the EnhancedVolcano package
+```
 
 ## MA Grid
+
+```{r ma-grid, fig.width=WIDTH, fig.height=HEIGHT}
 DGEdata %>%
   purrr::set_names(names(.) %>% stringr::str_remove(" vs .*")) %>%
   basicBulk::basicMA()
 ```
+````
 
 **After the report renders, look over the MA grid** (`plots/DGE/MA_grid.png`) for any contrast whose DEGs are
 mostly low abundance (bunched at the low end of the Average logCPM axis), and flag it to the user with the evidence.
@@ -514,8 +539,10 @@ mostly low abundance (bunched at the low end of the Average logCPM axis), and fl
 
 R Markdown header: `# Heatmaps {.tabset .tabset-pills}`. Split into two chunks: first builds the list with `include=FALSE`, second prints as tabset pills with `results="asis"`. The build chunk uses `include=FALSE`, not `fig.show="hide"`: it wraps the `png()`/`pdf()` device saves (see `references/output-saving.md`), which print "Saving … image" device messages — `fig.show="hide"` suppresses the figures but not those messages, so they leak into the report. `include=FALSE` still runs the chunk, so `allHeatmap`/`heatList` remain available to the print chunk.
 
-```r
-# Chunk 1: include=FALSE
+With one contrast, the per-contrast heatmap would repeat All DEGs: use a flat `# Heatmaps` header (no tabset), build only `allHeatmap` (no `heatList` or its PDF), and print it in a plain chunk.
+
+````markdown
+```{r heatmap-build, include=FALSE}
 allHeatmap <- se %>%
   basicBulk::basicHeatmap(sigTibble = sigTibble,
                           assay = plotAssay)
@@ -528,23 +555,24 @@ heatList <- names(DGEdata) %>%
                                        assay = plotAssay,
                                        contrast = .x))
 ```
+````
 
-```r
-# Chunk 2: results="asis"
+````markdown
+```{r heatmap-print, results="asis", fig.width=WIDTH, fig.height=HEIGHT}
 c(list("All DEGs" = allHeatmap),
   heatList) %>%
   purrr::iwalk(basicBulk::printHeatmaps)
 ```
+````
 
 **Customizing the column annotations.** `basicHeatmap()` annotates the columns by `Group` by default. To
 add another annotation track (e.g. Sex, Dose, Batch) with your own colours, pass a `top_annotation` — a
 `ComplexHeatmap::HeatmapAnnotation` with a `col` list that keys each track to its factor levels so the
-colours map deterministically (`ggsci::pal_d3()` over `levels(Group)`; a named hex vector for the
-secondary track). Build it in the `include=FALSE` chunk:
+colours map deterministically (`basicBulk::groupColors(se$Group)`, the Group colours `basicHeatmap()` draws by
+default; a named hex vector for the secondary track). Build it in the `include=FALSE` chunk:
 
 ```r
-col <- list("Group" = ggsci::pal_d3()(n = nlevels(se$Group)) %>%
-              purrr::set_names(levels(se$Group)),
+col <- list("Group" = basicBulk::groupColors(se$Group),
             "Sex"   = c("F" = "#8624F5", "M" = "#1FC3AA"))   # named to the track's levels
 
 top_annotation <- ComplexHeatmap::HeatmapAnnotation("Group" = se$Group,
@@ -563,7 +591,9 @@ allHeatmap <- se %>%
 `vignette("basicBulk")` ("Column annotations") is the authoritative example; the Pattern 3/4 heatmaps in
 `references/design-patterns.md` use the same construction to annotate a subset/split column. `save(col,
 top_annotation, ...)` per `references/output-saving.md` since the objects are built by hand, and pass the
-same `top_annotation` to the per-contrast `heatList` map if you want the tracks on every tab.
+same `top_annotation` to the per-contrast `heatList` map if you want the tracks on every tab: a `contrast =` heatmap
+subsets it to that contrast's samples itself, and a heatmap of a filtered `se` (the Pattern 3/4 subsets, the
+custom-design per-contrast heatmaps) takes `top_annotation = subset(top_annotation, colnames(se) %in% colnames(.))`.
 
 **After the report renders, look over the heatmaps** (the All DEGs heatmap across all samples, and each contrast's
 heatmap across its samples) for a sample that doesn't match the rest of its group, or looks like or clusters with
@@ -575,15 +605,20 @@ heatmaps alone is worth flagging; one that also stands out on the PCA is a stron
 
 R Markdown header: `# Overlaps {.tabset .tabset-pills}`. Open with a one-line intro ("This section examines the overlaps of the DGE profiles across contrasts."). Three `##` tabs — UpSet, Table, Overlap Expression — so the reader sees the intersections, the genes in them, and what those shared genes look like across groups. (The tabs are plain `##` with a single plot/table each, so they do not call `printPlots`/`printHeatmaps` and do not need `results="asis"`.)
 
-```r
+````markdown
 ## UpSet
+
+```{r upset, fig.width=WIDTH, fig.height=HEIGHT}
 DGEdata %>%
   purrr::set_names(names(.) %>% stringr::str_remove(" vs .*")) %>%
   basicBulk::basicUpset(sort_sets = "descending")
 ```
+````
 
-```r
+````markdown
 ## Table
+
+```{r overlap-table}
 # get_dupes already orders by descending dupe_count (the "Hits" column), so the top overlaps
 # sit first — no extra arrange needed. The contrast mutate is cosmetic (cleaner labels); it does
 # not drive the dedup, which keys on (ID, direction). printSigTibble(rearrange = FALSE) preserves
@@ -593,23 +628,34 @@ sigTibble %>%
   janitor::get_dupes(ID, direction) %>%
   basicBulk::printSigTibble(rearrange = FALSE)
 ```
+````
 
-```r
+````markdown
 ## Overlap Expression
+
+```{r overlap-genes, include=FALSE}
 # A few top shared genes — the genes that recur across contrasts — shown as expression dot plots.
 topOverlap <- sigTibble %>%
   dplyr::mutate(contrast = stringr::str_remove(contrast, " vs .*")) %>%
   janitor::get_dupes(ID, direction) %>%
   dplyr::arrange(FDR) %>%
   dplyr::distinct(symbol) %>%
-  dplyr::slice(seq_len(min(N_TOP_OVERLAP, dplyr::n()))) %>%   # data-driven cap (e.g. 20); never over-slice
+  dplyr::slice(seq_len(min(N_TOP_OVERLAP, dplyr::n()))) %>%   # data-driven cap (e.g. 12); never over-slice
   dplyr::pull(symbol)
 
+overlapHeight <- max(3, 2.25 * ceiling(length(topOverlap) / 3))   # 2.25 in per row of 3 panels
+```
+
+```{r overlap-expression, fig.width=12, fig.height=overlapHeight}
 if (length(topOverlap) > 0) {                                # a study with no overlaps would otherwise fail genePlot's facet_wrap(~ symbol)
   se %>%
-    basicBulk::genePlot(genes = topOverlap, assay = plotAssay, plotType = "dot", ncol = 3)
+    basicBulk::genePlot(genes = topOverlap, assay = plotAssay, plotType = "dot", ncol = 3) %T>%
+    ggplot2::ggsave("plots/DGE/overlap expression.png", plot = ., width = 12, height = overlapHeight)
 }
 ```
+````
+
+The figure height follows the number of genes shown, so the chunk that picks them comes first and the plot chunk reads `overlapHeight`.
 
 For a crossed design (e.g. molecule × dose), build the Overlap Expression plot per-sample with the primary factor on x and the secondary factor by shape rather than the full crossed `Group` — see `references/optional-sections.md` (Secondary-Factor Aesthetics). Save each tab's output with `%T>% ggplot2::ggsave()` per `references/output-saving.md`.
 
@@ -678,52 +724,126 @@ if (parallel_ok) {
 
 `fry` is *also* deterministic — limma implements it as a fast analytic approximation to the `mroast` rotation test, with no rotations/RNG of its own — so `methods = c("fry", "camera")` would parallelize just as safely; the identity check above is simply stated for camera-only runs. `mroast` and `romer`, by contrast, use random rotations: `furrr_options(seed = TRUE)` makes future executions reproducible across `future` plans, but does **not** by itself guarantee equality with a serial `purrr` run, and `augere.gsea` draws a fresh seed for each `mroast`/`romer` run from the session's random-number stream — so validate that combination separately before parallelizing `mroast`/`romer`.
 
-**Cache the GSEA compute behind the content-hash freshness guard** so a full render reuses it safely and never serves a stale Pathways section: wrap the `runContrast()` loop in the `basicBulk::cache_key()` / `load_if_fresh()` / `save_cache()` pattern (see `references/output-saving.md` → After GSEA), keyed on the sample set (`colData(se)`), the genes (`rownames(se)`), the realized count values (`as.matrix(SummarizedExperiment::assay(se, "counts"))` — an input file can change without changing sample or gene names), your pattern's contrast spec (Pattern 1 `comparisonList`; Pattern 2 `designTibble`; Patterns 3/4 `comparisonList` + the subset/split column names; custom `design` + `contrastList`), the model-argument selections (`block`/`covariates`/`dc.block`/`subset.*` values — a colData hash alone misses a `dc.block` column switch), the `methods` selection (key on the *same* object the loop passes to `methods =` — the shared `gsea_methods <- "camera"` — so a `camera` ↔ `fry` switch can't drift between the call and the cache key), the tidy step's `GSEAmethod`, and `gene.sets`. Key on the INPUTS only — **no automatic package/engine-version hash**: reuse across an upgrade assumes unchanged GSEA behaviour, so review the relevant engine / dependency / result-tidying changes and force a recompute (`run_gsea <- TRUE`) when results may change or the impact is uncertain. Manual invalidation is the maintenance responsibility that replaces an automatic version token.
+**Cache the GSEA compute behind the content-hash freshness guard** so a full render reuses it safely and never serves a stale Pathways section: wrap the `runContrast()` loop in the `basicBulk::cache_key()` / `load_if_fresh()` / `save_cache()` pattern (see `references/output-saving.md` → After GSEA), keyed on the sample set (`colData(se)`), the genes (`rownames(se)`), the realized count values (`as.matrix(SummarizedExperiment::assay(se, "counts"))` — an input file can change without changing sample or gene names), your pattern's contrast spec (Pattern 1 `comparisonList`; Pattern 2 `designTibble`; Patterns 3/4 `comparisonList` + the subset/split column names; custom `design` + `contrastList` + `gsea_fit`), the model-argument selections (`block`/`covariates`/`dc.block`/`subset.*` values — a colData hash alone misses a `dc.block` column switch), the `methods` selection (key on the *same* object the loop passes to `methods =` — the shared `gsea_methods <- "camera"` — so a `camera` ↔ `fry` switch can't drift between the call and the cache key), the tidy step's `GSEAmethod`, and `gene.sets`. Key on the INPUTS only — **no automatic package/engine-version hash**: reuse across an upgrade assumes unchanged GSEA behaviour, so review the relevant engine / dependency / result-tidying changes and force a recompute (`run_gsea <- TRUE`) when results may change or the impact is uncertain. Manual invalidation is the maintenance responsibility that replaces an automatic version token.
 
 **GSEA engine — default vs opt-in.** The default engine is `augere.gsea::runContrast()` (expression/contrast-based, looped per the detected design pattern). If the user requests **stats-based / pre-ranked GSEA**, replace that compute step with `augere.gsea::runPrecomputed()` — a single design-agnostic map over the already-built `DGEdata`, `methods = "cameraPR"` by default — and read `references/optional-sections.md` ("Stats-based GSEA"). Its methods report `Direction` in lowercase, so the recipe there title-cases it after the tidy step; with that, it is a drop-in replacement that produces the same tidied `GSEAlist` (and its own report prose), so everything below (`topGSEAplot`/`GSEAplotList`/`printGSEAtibble`) is unchanged.
 
-```r
+````markdown
 ## Top GSEA Terms
-GSEAlist %>%
-  purrr::map(~ dplyr::mutate(.x, Term = stringr::str_trunc(Term, 44, side = "right"))) %>%
-  basicBulk::topGSEAplot(n_terms = 5)
 
-# No ## header; printPlots generates the ## tabs
-# Chunk options: results="asis"
+```{r top-gsea, fig.width=WIDTH, fig.height=HEIGHT}
+GSEAlist %>%
+  basicBulk::topGSEAplot(n_terms = 5)
+```
+
+```{r gsea-barplots, results="asis", fig.width=WIDTH, fig.height=HEIGHT}
+# no ## header here: printPlots writes one ## tab per contrast
 GSEAlist %>%
   basicBulk::GSEAplotList() %>%
   purrr::imap(~ .x + ggplot2::labs(title = .y)) %>%
   purrr::iwalk(basicBulk::printPlots)
+```
 
 ## Significant Pathways
+
+```{r significant-pathways}
 GSEAlist %>%
   basicBulk::printGSEAtibble()
 ```
+````
 
-**Heatmap tab — pathway expression.** Once the GSEA results are in (the guide-mode GSEA checkpoint; in template mode, after the first render), ask the user which pathways to show, suggesting the top significant terms from the Significant Pathways table, then add the tab. `basicBulk::makePathwayTibble()` returns one row per (pathway, gene), so `dplyr::distinct(ID, .keep_all = TRUE)` keeps each gene once, under its first pathway, while `.keep_all` keeps the `Pathway` column that `basicHeatmap(pathways = TRUE)` splits the rows by. Build it inside the `png()` device in an `include=FALSE` chunk, as in Section 6, and print it under the `## Heatmap` header (dimensions from `references/plot-dimensions.md`, save path from `references/output-saving.md`):
+**Heatmap tab — pathway expression.** The genes of two pathways from the GSEA results, as a heatmap. The build chunk seeds `pathways` with `selectDiversePathways()`, a greedy pick of significant pathways that share few genes, because the top pathways by FDR are often near-duplicates of each other. In template mode, keep the seeded pick and say in your reply that the heatmap shows this automatic pick, which the user can swap for pathways they choose from the Significant Pathways table after the first render. In guide mode, show that table at the GSEA-results checkpoint, suggest the seeded pick, and use the pathways the user chooses (the named-pathways snippet below the build chunk). `basicBulk::makePathwayTibble()` returns one row per (pathway, gene), so `dplyr::distinct(ID, .keep_all = TRUE)` keeps each gene once, under its first pathway, while `.keep_all` keeps the `Pathway` column that `basicHeatmap(pathways = TRUE)` splits the rows by; `forcats::fct_drop(Pathway)` then removes a pathway left with no genes of its own, so it is not in the legend. Build it inside the `png()` device in an `include=FALSE` chunk, as in Section 6, and print it under the `## Heatmap` header (dimensions from `references/plot-dimensions.md`, save path from `references/output-saving.md`):
+
+````markdown
+```{r pathway-heatmap-build, include=FALSE}
+# Greedy, redundancy-aware pathway selection. Ranks significant pathways
+# (FDR < 0.05) by best FDR across contrasts, then keeps a pathway only if its
+# gene-membership Jaccard overlap with EVERY already-kept pathway is below
+# jaccard_cutoff. This keeps one representative per redundant family and fills the
+# remaining slots, up to n, with the most distinct themes. Returns FEWER than n if
+# too few distinct pathways exist (diversity is preferred over hitting the count;
+# raise jaccard_cutoff or name pathways explicitly if you need more). n is the
+# analysis's choice. REACTOME names are assumed (basicBulk::getReactome()).
+selectDiversePathways <- function(GSEAlist, gene.sets, n = 6, jaccard_cutoff = 0.2) {
+  ranked <- GSEAlist %>%
+    dplyr::bind_rows(.id = "contrast") %>%
+    dplyr::filter(FDR < 0.05) %>%
+    # group_by Direction keeps a pathway significant in both directions as two
+    # candidates; the duplicate is harmlessly rejected later by self-Jaccard = 1.
+    dplyr::group_by(Term, Direction) %>%
+    dplyr::summarise(minFDR = min(FDR), .groups = "drop") %>%
+    dplyr::arrange(minFDR) %>%
+    dplyr::mutate(setName = Term %>%
+                    paste0("REACTOME_", .) %>%
+                    stringr::str_replace_all(" ", "_"))
+
+  # The display Term -> collection setName round-trip should be lossless. Warn
+  # (rather than silently drop) if a significant pathway fails to map back to
+  # gene.sets, so a future collection change can't quietly skew the selection.
+  unmatched <- setdiff(ranked$setName, names(gene.sets))
+  if (length(unmatched) > 0) {
+    cli::cli_warn(c("!" = "selectDiversePathways dropped {length(unmatched)} pathway name(s) not found in gene.sets:",
+                    unmatched %>% purrr::set_names(rep("*", length(.)))))
+  }
+
+  ranked <- ranked %>%
+    dplyr::filter(setName %in% names(gene.sets))
+
+  memberList <- gene.sets[ranked$setName] %>%
+    as.list() %>%
+    purrr::map(as.character)
+
+  jaccard <- function(a, b) {
+    if (length(union(a, b)) == 0) return(0)
+    length(intersect(a, b)) / length(union(a, b))
+  }
+
+  # Greedy walk down the FDR-ranked list; sequential dependency on `kept` plus an
+  # early break make an explicit loop clearer here than purrr::reduce.
+  kept <- character(0)
+  for (sn in ranked$setName) {
+    if (length(kept) == 0 ||
+        max(purrr::map_dbl(kept, ~ jaccard(memberList[[sn]], memberList[[.x]]))) < jaccard_cutoff) {
+      kept <- c(kept, sn)
+    }
+    if (length(kept) >= n) break
+  }
+  kept
+}
+
+pathways <- selectDiversePathways(GSEAlist, gene.sets, n = 2)
+
+if (length(pathways) > 0) {                                  # a study with no significant pathway would otherwise fail makePathwayTibble()
+  png("plots/heatmaps/pathway heatmap.png", res = 300, units = "in", width = WIDTH, height = HEIGHT)
+  pathwayHeatmap <- pathways %>%
+    basicBulk::makePathwayTibble(gene.sets = gene.sets) %>%
+    dplyr::distinct(ID, .keep_all = TRUE) %>%
+    dplyr::mutate(Pathway = forcats::fct_drop(Pathway)) %>%
+    basicBulk::basicHeatmap(se = se,
+                            sigTibble = .,
+                            pathways = TRUE,
+                            assay = plotAssay,
+                            show_row_names = FALSE)
+  dev.off()
+}
+```
+````
+
+To use the pathways the user names, replace the `selectDiversePathways()` call with:
 
 ```r
-# Build chunk: include=FALSE
 pathways <- c("TERM 1", "TERM 2") %>%   # Term values from the Significant Pathways table
   paste0("REACTOME_", .) %>%
   stringr::str_replace_all(" ", "_")
-
-png("plots/heatmaps/pathway heatmap.png", res = 300, units = "in", width = WIDTH, height = HEIGHT)
-pathwayHeatmap <- pathways %>%
-  basicBulk::makePathwayTibble(gene.sets = gene.sets) %>%
-  dplyr::distinct(ID, .keep_all = TRUE) %>%
-  basicBulk::basicHeatmap(se = se,
-                          sigTibble = .,
-                          pathways = TRUE,
-                          assay = plotAssay,
-                          show_row_names = FALSE)
-dev.off()
 ```
 
-```r
+````markdown
 ## Heatmap
+
+```{r pathway-heatmap, eval=length(pathways) > 0, fig.width=WIDTH, fig.height=HEIGHT}
 pathwayHeatmap
 ```
+````
 
 ### 11. Gene Set Scores
 
@@ -775,7 +895,7 @@ Recurring errors when generating basicBulk code. Each is covered in detail in th
 - **One-tab tabset / orphan pill.** Only add `{.tabset .tabset-pills}` to a section that will have **≥ 2** `##` children. A tabset with a single tab (or a section with one inline output) renders as a lone orphan pill. The DGE section is flat for exactly this reason (its only output is the DEG table). See Section Hierarchy and Chunk Rules.
 - **`DGEdata[[.x]]` vs `DGEdata[.x]` for per-contrast plots.** `basicVolcano()`/`basicMA()` take the full `DGEdata`; for a per-contrast plot pass `DGEdata[.x]` (a one-element list), not `DGEdata[[.x]]` (a bare tibble). See `references/output-saving.md`.
 - **Re-faceting `basicVolcano()` repeats DEG counts in every panel.** Its per-panel counts are a separate label layer keyed only by `contrast`, so adding `tidyContrasts()` columns to the DGE tibbles isn't enough. Add them to that layer too before `ggh4x::facet_nested()`. See `references/design-patterns.md` (Pattern 4 Volcano and MA Grids).
-- **`corTriplot()` erroring on an empty matrix (compound-group designs).** `prepareCor()` factors the stripped contrast tokens against `levels(cd$Group)` (`cd` is required — pass `SummarizedExperiment::colData(se)`). If the contrasts are built on a combined factor (e.g. `sampleGroup` like `"DrugA 50nM"`) but `se$Group` is the bare treatment, the tokens fall outside `levels(Group)`, all cells go `NA`, and `corTriplot()` errors. Pass the matching factor: `corTibble %>% basicBulk::prepareCor(DGEdata = DGEdata, cd = SummarizedExperiment::colData(se) %>% as.data.frame() %>% dplyr::mutate(Group = COMPOUND_GROUP_FACTOR))`. See `references/optional-sections.md` (LogFC Correlations).
+- **`corTriplot()` erroring on an empty matrix (compound-group designs).** `prepareCor()` factors the stripped contrast tokens against `levels(cd$Group)` (`cd` is required — pass `SummarizedExperiment::colData(se)`). If the contrasts are built on a combined factor (e.g. `sampleGroup` like `"DrugA 50nM"`) but `se$Group` is the bare treatment, the tokens fall outside `levels(Group)`, all cells go `NA`, and `corTriplot()` errors. Pass the matching factor: `corTibble %>% basicBulk::prepareCor(DGEdata = DGEdata, cd = SummarizedExperiment::colData(se) %>% as.data.frame() %>% dplyr::mutate(Group = COMPOUND_GROUP_FACTOR))`; in Patterns 3/4 that is the subset/split prefix joined to `Group` by `interaction(..., sep = ":", lex.order = TRUE, drop = TRUE)`. See `references/optional-sections.md` (LogFC Correlations).
 - **Treating `runVoom(lfc.threshold = ...)` as the DEG cutoff.** `lfc.threshold` controls the limma treat test (a different statistical test), not the `logFC`/`FDR` thresholds used by `makeSigTibble()`/volcano/MA. Do not repurpose it for custom cutoffs. See Cutoff Parameters.
 - **Hardcoding `"logCPM"` downstream, or omitting `assay =`.** Visualization passes `assay = plotAssay` (which may be `"ComBat"`); hardcode `"logCPM"` only in the `plotAssay` assignment or an intentional default-vs-batch comparison that shows both assays side by side (the batch PCA iterates `c("logCPM", "ComBat")` on purpose; do not "correct" it to `plotAssay`). Leaving `assay =` out is the same mistake in another form: the basicBulk plotters default to `assay = "logCPM"`, so with `adjustBatch = TRUE` the plot silently drops the ComBat adjustment.
 - **Mapped `aes(shape=)`/`aes(size=)` ignored on `dotPlot`-based plots.** `genePlot()` (via `basicBulk::dotPlot()`), gene set score plots included, sets a fixed point shape/size param, which overrides a later `+ ggplot2::aes(shape = ...)`. To encode a secondary factor (e.g. dose), first free the param — `p$layers[[1]]$aes_params$shape <- NULL` — then add the mapping + `scale_shape_manual()`. See `references/optional-sections.md` (Secondary-Factor Aesthetics).
@@ -809,7 +929,7 @@ Generated code must match the author's tidyverse + magrittr style. These are req
 - Use `glue::glue()` for string interpolation and dynamic names; use `glue::glue_collapse()` for vector collapse.
 - Use `tibble::tribble()` for inline data and `tidyr::crossing()` for parameter grids.
 - Use `ggplot2::theme_bw()` as the base theme.
-- Use `ggsci::scale_fill_d3("category20")` and `ggsci::scale_color_d3()` as default palettes.
+- Use `ggsci::scale_fill_d3("category20")` and `ggsci::scale_color_d3()` as default palettes. Colour a custom plot's groups, or any column with more than 10 categories, with `ggplot2::scale_fill_manual(values = basicBulk::groupColors(se$Group))` (or `scale_color_manual()`; give it the full column): the colours the package plots draw, named by level, so a plot of some groups keeps each group's colour.
 - Use `ggpubr::rotate_x_text()` for angled x-axis labels.
 - Define `plotAssay` once as `"logCPM"` or `"ComBat"` after normalization, then pass `assay = plotAssay` to every basicBulk expression plot (`PCAgrid()`, `basicHeatmap()`, `genePlot()`, `geneHistogram()`, `getHVGs()`, and `joinFeatures()` for gene set scores). Hardcode `"logCPM"` only in the `plotAssay` assignment or an intentional default-vs-batch comparison that shows both assays (the batch PCA).
 - Use `tibble::as_tibble()` to convert S4 objects to tibbles for dplyr operations.

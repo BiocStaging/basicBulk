@@ -38,7 +38,7 @@ assert_fresh <- function(artifact, source, regen_cmd = NULL) {
   invisible(TRUE)
 }
 
-#' Format a number in one-significant-digit scientific notation
+#' Format a number in two-significant-digit scientific notation
 #'
 #' @description
 #' Formats a p-value (or any numeric) as e.g. `"1.2e-04"`. Raw numeric p-values
@@ -141,6 +141,9 @@ save_cache <- function(file, key, ...) {
 #' its freshly-computed upstream) so staleness cannot propagate through a
 #' cache-of-a-cache.
 #'
+#' On a hit, the file's modification time is set to now: the cache is confirmed against the current inputs, so the
+#' [assert_fresh()] check of a slide deck that reads it passes after a report re-render with unchanged inputs.
+#'
 #' @param file Path to the `.RData` cache written by [save_cache()].
 #' @param key The current freshness key from [cache_key()].
 #' @param envir Environment to load the cached objects into on a hit. Defaults to
@@ -164,5 +167,6 @@ load_if_fresh <- function(file, key, envir = parent.frame()) {
   if (!identical(get(".cache_key", envir = tmp, inherits = FALSE), key)) return(FALSE)
   for (nm in setdiff(ls(tmp, all.names = TRUE), ".cache_key"))
     assign(nm, get(nm, envir = tmp, inherits = FALSE), envir = envir)
+  Sys.setFileTime(file, Sys.time())
   TRUE
 }

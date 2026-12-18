@@ -144,6 +144,7 @@ tidySE <- function(se,
     assay(se, "ComBat") <- se %>%
       SummarizedExperiment::assay("counts") %>%
       .[retained, ] %>%
+      as.matrix() %>%
       sva::ComBat_seq(counts = .,
                       batch = se$Batch,
                       group = se$Group) %>%

@@ -19,9 +19,9 @@ A named list of tibbles.
 \description{
 Example tidied GSEA results (the object produced by
 \code{\link[=tidyGSEAlist]{tidyGSEAlist()}}) for the basicBulk workflow, built by running
-camera on the expression-filtered genes of the full normalized airway
-data against the Reactome gene sets
-from \code{\link[=getReactome]{getReactome()}} for each of the three contrasts. It is a named list of
+camera for each of the three contrasts on that contrast's samples alone
+(genes expression-filtered and normalized within the pair) against the
+Reactome gene sets from \code{\link[=getReactome]{getReactome()}}. It is a named list of
 one tibble per contrast, with columns \code{Database}, \code{Term}, \code{NumGenes},
 \code{Direction}, \code{PValue}, and \code{FDR}.
 }

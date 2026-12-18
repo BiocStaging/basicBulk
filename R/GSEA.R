@@ -198,11 +198,14 @@ printGSEAtibble <- function(GSEAlist,
 #' @description A plot of the top GSEA terms from each contrast
 #' @param GSEAlist A list of results from GSEA
 #' @param n_terms Numeric indicating number of terms per a direction from each contrast
+#' @param truncate Logical indicating whether the term labels are truncated to one line of 44 characters
+#'   (FALSE wraps them at 45 characters); terms are selected on their full names either way, so distinct terms stay apart
 #' @return A ggplot2
 #' @importFrom purrr map list_rbind
 #' @importFrom dplyr filter mutate group_by slice ungroup pull arrange case_when
 #' @importFrom stats na.omit
 #' @importFrom scales label_wrap
+#' @importFrom stringr str_trunc str_trim
 #' @importFrom forcats as_factor
 #' @import ggplot2
 #' @importFrom magrittr %>%
@@ -213,7 +216,8 @@ printGSEAtibble <- function(GSEAlist,
 #' data(airwayGSEA)
 #' topGSEAplot(airwayGSEA)
 topGSEAplot <- function(GSEAlist,
-                        n_terms = 2){
+                        n_terms = 2,
+                        truncate = TRUE){
 
   terms <- GSEAlist %>%
     purrr::map(~ .x %>%
@@ -268,7 +272,8 @@ topGSEAplot <- function(GSEAlist,
                                  as.character() %>%
                                  purrr::set_names(c("Up", "Down"))) +
     ggplot2::labs(size = expression("-log"[10](italic(FDR)))) +
-    ggplot2::scale_y_discrete(labels = scales::label_wrap(45), limits = rev) +
+    ggplot2::scale_y_discrete(labels = {if(truncate){~ stringr::str_trunc(.x, 44) %>% stringr::str_trim()}else{scales::label_wrap(45)}},
+                              limits = rev) +
     ggplot2::guides(fill = ggplot2::guide_legend(override.aes = list(size = 5)),
                     size = ggplot2::guide_legend(order = 1)) +
     ggplot2::scale_alpha(guide = "none")
@@ -276,7 +281,8 @@ topGSEAplot <- function(GSEAlist,
 
 #' @title makePathwayTibble
 #' @description Make a tibble of pathways for \link{basicHeatmap}
-#' @param pathways A character vector of pathway terms from \link{printGSEAtibble}
+#' @param pathways A character vector of gene set names as in \code{names(gene.sets)}: a \link{printGSEAtibble}
+#'  \code{Term} with spaces as underscores and the \code{REACTOME_} prefix
 #' @param gene.sets Gene sets from \link{getReactome}
 #' @return A tibble
 #' @importFrom AnnotationDbi unlist2

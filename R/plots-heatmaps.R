@@ -1,5 +1,6 @@
 #' @title basicHeatmap
-#' @description Create a basic heatmap of DEGs or pathways.
+#' @description Create a basic heatmap of DEGs or pathways. The Group annotation takes its colours from
+#'  \link{groupColors}.
 #' @param se A \link[SummarizedExperiment:SummarizedExperiment-class]{SummarizedExperiment} object
 #'  with "Group" in the colData.
 #' @param sigTibble A tibble of significant genes.
@@ -17,15 +18,17 @@
 #' @inheritParams colorRamp3
 #' @inheritParams ComplexHeatmap::Heatmap
 #' @inheritParams ComplexHeatmap::`draw,HeatmapList-method`
-#' @return A \link[ComplexHeatmap:HeatmapList-class]{HeatmapList} object.
+#' @return A \link[ComplexHeatmap:HeatmapList-class]{HeatmapList} when drawn, a
+#'  \link[ComplexHeatmap:Heatmap-class]{Heatmap} with \code{draw = FALSE}, or \code{NULL} when fewer than two
+#'  genes remain to plot.
 #' @import ComplexHeatmap
 #' @importFrom SummarizedExperiment assays assay colData rowData
-#' @importFrom ggsci pal_d3
 #' @importFrom purrr set_names
 #' @importFrom dplyr filter pull left_join select arrange
 #' @importFrom stringr str_split
 #' @importFrom tibble tibble
 #' @importFrom grid gpar unit
+#' @importFrom pals glasbey
 #' @importFrom magrittr extract %>%
 #' @references
 #' Gu Z, Eils R, Schlesner M (2016). Complex heatmaps reveal patterns and correlations in multidimensional genomic
@@ -71,8 +74,7 @@ basicHeatmap <- function(se,
   }
 
   if(is.null(top_annotation)){
-    col <- list("Group" = ggsci::pal_d3()(n = length(levels(se$Group))) %>%
-                  purrr::set_names(se$Group %>% levels()))
+    col <- list("Group" = basicBulk::groupColors(se$Group))
   }
 
   if(!is.null(contrast)){
@@ -141,8 +143,6 @@ basicHeatmap <- function(se,
 
   if(pathways == TRUE){
     if(nlevels(sigTibble$Pathway) > 1){
-      stopifnot(rlang::is_installed("pals"))
-
       geneGroups <- heatMatrix[rownames(heatMatrix) %in% genes,] %>%
         rownames() %>%
         tibble::tibble(ID = .) %>%

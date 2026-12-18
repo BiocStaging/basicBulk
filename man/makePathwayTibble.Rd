@@ -7,7 +7,8 @@
 makePathwayTibble(pathways, gene.sets)
 }
 \arguments{
-\item{pathways}{A character vector of pathway terms from \link{printGSEAtibble}}
+\item{pathways}{A character vector of gene set names as in \code{names(gene.sets)}: a \link{printGSEAtibble}
+\code{Term} with spaces as underscores and the \code{REACTOME_} prefix}
 
 \item{gene.sets}{Gene sets from \link{getReactome}}
 }

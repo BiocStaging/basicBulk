@@ -79,7 +79,7 @@ se <- se0 %>%
 
 ## PCA
 
-A wrapper for functions from the PCAtools package [@PCAtools] was utilized for PCA based on the expression of the genes retained by `filterByExpr`, aside from the 10% with the lowest variance. The loadings represent the most positively (red) and negatively (blue) correlated genes with each PC.
+A wrapper for functions from the PCAtools package [@PCAtools] was utilized for PCA based on the expression of the genes retained by `filterByExpr`, aside from the 10% with the lowest variance. The loadings plot shows the five genes with the largest positive (red) and the five with the largest negative (blue) loadings on PC1 and PC2.
 
 ```{r PCA, fig.height=6, fig.width=8}
 se %>%
@@ -94,7 +94,7 @@ se %>%
 
 ## Histogram
 
-The histograms show the mean expression within a group for the genes retained by `filterByExpr`. An optional argument, `geneSymbol` will add a red line for the mean expression of a gene of interest within a group.
+The histograms show the mean expression within a group for the genes retained by `filterByExpr`. An optional argument, `geneSymbol` will add a black dashed line for the mean expression of a gene of interest within a group.
 
 ```{r Histogram, fig.width=6, fig.height=4}
 se %>%
@@ -200,8 +200,7 @@ heatmap <- se %>%
 You can also customize the column annotations through the `top_annotation` argument.
 
 ```{r Heatmap anno, fig.width=6, fig.height=4}
-col <- list("cell" = ggsci::pal_d3()(n = length(levels(se$Group))) %>%
-             purrr::set_names(se$Group %>% levels()),
+col <- list("cell" = basicBulk::groupColors(se$Group),
             "dex" = c("#8624F5", "#1FC3AA") %>%
              purrr::set_names(unique(se$dex)))
 
@@ -243,7 +242,7 @@ se %>%
 
 ### Plot
 
-The overlaps between significant genes are visualized below in an UpSet plot, an alternative to a Venn diagram [@Lex2014], using a wrapper for ComplexUpset [@Krassowski2020]. The bar plot on the left shows the set size (total number of DEGs) for a given contrast. The bar plot on the top shows the intersection size (number of DEGs) for different combinations of contrasts, which are indicated by the dots below.
+The overlaps between significant genes are visualized below in an UpSet plot, an alternative to a Venn diagram [@Lex2014], using a wrapper for ComplexUpset [@Krassowski2020]. The bar plot on the right shows the set size (number of DEGs) for each contrast and direction (Up or Down). The bar plot on the top shows the intersection size (number of DEGs) for different combinations of contrasts, which are indicated by the dots below.
 
 ```{r Plot UpSet, fig.width=7, fig.height=4.5}
 DGEdata %>%
@@ -359,7 +358,6 @@ Here we plot the top terms from each contrast to see how they compare.
 
 ```{r Top GSEA, fig.width=6, fig.height=5}
 GSEAlist %>%
-  purrr::map(~ dplyr::mutate(.x, Term = stringr::str_trunc(Term, 44))) %>%
   basicBulk::topGSEAplot(n_terms = 5)
 ```
 

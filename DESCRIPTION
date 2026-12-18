@@ -1,6 +1,6 @@
 Package: basicBulk
 Title: Basic Bulk Workflows
-Version: 0.99.0
+Version: 0.99.1
 Authors@R: c(
     person(given = "Ben",
            family = "Laufer",
@@ -60,6 +60,7 @@ Imports:
     magrittr,
     MetBrewer,
     msigdbr (>= 26.1.1),
+    pals,
     PCAtools,
     purrr (>= 1.0.0),
     rlang,
@@ -87,7 +88,6 @@ Suggests:
     parallelly,
     patchwork,
     png,
-    pals,
     sva
 VignetteBuilder:
     knitr

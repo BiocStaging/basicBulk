@@ -357,8 +357,7 @@ DGEdata %>%
 Heatmaps use pre-filtered SE and sigTibble per subset level. Add the subset column as a `ComplexHeatmap::HeatmapAnnotation` track:
 
 ```r
-col <- list("Group" = ggsci::pal_d3()(n = nlevels(se$Group)) %>%
-              purrr::set_names(levels(se$Group)),
+col <- list("Group" = basicBulk::groupColors(se$Group),
             "SUBSET_COL" = ggsci::pal_d3("category20")(n = length(unique(se$SUBSET_COL))) %>%
               purrr::set_names(unique(se$SUBSET_COL)))
 
@@ -403,9 +402,7 @@ Top GSEA terms:
 ```r
 GSEAlist %>%
   purrr::set_names(names(.) %>% stringr::str_remove(" vs .*")) %>%
-  purrr::imap(~ .x %>%
-                dplyr::mutate(Term = stringr::str_trunc(Term, 44, side = "right")) %>%
-                tidyContrasts(.y)) %>%
+  purrr::imap(~ tidyContrasts(.x, .y)) %>%
   basicBulk::topGSEAplot(n_terms = 5) +
   ggplot2::aes(x = CONTRAST_VAR) +
   ggplot2::facet_wrap(~ SUBSET_COL, scales = "free")
@@ -475,7 +472,7 @@ sigTibble %>%
   basicBulk::printSigTibble()
 ```
 
-Replace `SPLIT_COL_1`/`SPLIT_COL_2` with the actual splitting columns such as `Region`, `Study`, or `Timepoint`. Replace `DC_BLOCK` with the repeated-measures column such as `"Animal"`, or omit `dc.block` if not needed.
+Replace `SPLIT_COL_1`/`SPLIT_COL_2` with the actual splitting columns such as `Region`, `Study`, or `Timepoint`. Replace `DC_BLOCK` with the repeated-measures column such as `"Animal"`, or omit `dc.block` if not needed. Pattern 4 keeps no report-level `voomList` (each split's result stays inside `splitVoom()`), so its RData save omits it (see `references/output-saving.md`).
 
 GSEA follows the same split pattern with a `splitGSEA()` helper function:
 
@@ -649,12 +646,11 @@ DGEdata %>%
 
 ### Heatmaps
 
-Do not pass `contrast` to `basicHeatmap()` for Pattern 4. Instead, pre-filter both the SE and sigTibble by split dimension. Add both split columns as `ComplexHeatmap::HeatmapAnnotation` tracks:
+Do not pass `contrast` to `basicHeatmap()` for Pattern 4. Instead, pre-filter both the SE and sigTibble by split dimension. Add both split columns as `ComplexHeatmap::HeatmapAnnotation` tracks (the print chunk's `WIDTH`/`HEIGHT` are the `basicHeatmap` row of `references/plot-dimensions.md`):
 
-```r
-# Chunk 1: include=FALSE
-col <- list("Group" = ggsci::pal_d3()(n = nlevels(se$Group)) %>%
-              purrr::set_names(levels(se$Group)),
+````markdown
+```{r heatmap-build, include=FALSE}
+col <- list("Group" = basicBulk::groupColors(se$Group),
             "SPLIT_COL_1" = ggsci::pal_d3("category20")(n = length(unique(se$SPLIT_COL_1))) %>%
               purrr::set_names(unique(se$SPLIT_COL_1)),
             "SPLIT_COL_2" = ggsci::pal_d3("category20")(n = length(unique(se$SPLIT_COL_2))) %>%
@@ -682,13 +678,15 @@ heatList <- unique(se$SPLIT_COL_1) %>%
                                          dplyr::filter(stringr::str_extract(contrast, "^[^:]+") == .x),
                                        assay = plotAssay))
 ```
+````
 
-```r
-# Chunk 2: results="asis"
+````markdown
+```{r heatmap-print, results="asis", fig.width=WIDTH, fig.height=HEIGHT}
 c(list("All DEGs" = allHeatmap),
   heatList) %>%
   purrr::iwalk(basicBulk::printHeatmaps)
 ```
+````
 
 For two-dimensional splits, use `tidyr::crossing()` and `purrr::pmap()` to iterate over all combinations, filtering the SE and sigTibble by both dimensions.
 
@@ -703,7 +701,7 @@ unique(se$SPLIT_COL_1) %>%
   purrr::map(~ DGEdata %>%
                magrittr::extract(stringr::str_extract(names(.), "^[^:]+") == .x) %>%
                purrr::set_names(names(.) %>%
-                                  stringr::str_remove("^.*:") %>%
+                                  stringr::str_remove("^[^:]+:") %>%   # keep SPLIT_VAR_2 (e.g. "Young:Drug") so sets never merge
                                   stringr::str_remove(" vs .*")) %>%
                basicBulk::basicUpset())
 ```
@@ -713,9 +711,7 @@ unique(se$SPLIT_COL_1) %>%
 ```r
 GSEAlist %>%
   purrr::set_names(names(.) %>% stringr::str_remove(" vs .*")) %>%
-  purrr::imap(~ .x %>%
-                dplyr::mutate(Term = stringr::str_trunc(Term, 44, side = "right")) %>%
-                tidyContrasts(.y)) %>%
+  purrr::imap(~ tidyContrasts(.x, .y)) %>%
   basicBulk::topGSEAplot(n_terms = 5) +
   ggplot2::aes(x = CONTRAST_VAR) +
   ggh4x::facet_nested(~ SPLIT_COL_1 + SPLIT_COL_2,
@@ -748,24 +744,34 @@ to-be-averaged **group levels** (here a group level is just the molecule, no sec
 `CONTROL_MOLECULES` are the molecule-part labels and `SECONDARY_FACTOR` is the second-factor
 column (e.g. a dose or timepoint column) whose levels each get their own averaged contrast — the
 same `SECONDARY_FACTOR` used for plot shape in `references/optional-sections.md` (Secondary-Factor Aesthetics).
+`BLOCK` is a fixed-effect term besides `Group` (a block, Batch under Option B, or a numeric covariate).
 
-Build the design from `se` and strip the `Group` prefix so contrast strings read as the
-group levels themselves:
+### Which samples the fits use
+
+Patterns 1–4 fit only what each test needs: `runVoom()` keeps the groups any comparison uses, and each
+per-comparison `runContrast()` call keeps only that comparison's groups (`subset.groups = TRUE`). A custom `design`
+bypasses this, so the recipe below does it itself, with two settings that belong to this custom-design block only:
 
 ```r
-design <- se %>%
-  SummarizedExperiment::colData() %>%
-  tibble::as_tibble() %>%
-  stats::model.matrix(object = ~ 0 + Group, data = .)   # fixed-effect blocks (incl. Batch Option B) go in the FORMULA here: ~ 0 + Group + BLOCK
-
-colnames(design) <- stringr::str_remove(colnames(design), "Group")
+dge_samples <- "used_groups"   # or "all_groups": the DGE fit keeps every sample
+gsea_fit <- "per_contrast"     # or "all_groups": each contrast's GSEA uses the full design
 ```
+
+The defaults match the other patterns. Required Workflow step 10 (SKILL.md) asks the user which to use; record the
+choice in the method text. The recipe covers contrasts written in group means (or crossed-cell means), as both blocks
+below build them; for any other parameterization (e.g. an interaction coefficient) fit all samples: `seFit <- se` with no
+`usedGroups` (its `makeContrasts()` call takes group levels), and `gsea_fit <- "all_groups"`.
+
+### Contrasts, fitted samples, design
+
+Build the contrast strings first, from the `Group` levels themselves: build a crossed token from the same values, with
+the same recoding, that built `Group` (if `Group` dropped the space from a dose, the token drops it too). **Name each
+contrast with the distinguishing token *before* `" vs "`** so the default `stringr::str_remove(" vs .*")`
+label-stripping yields distinct labels.
 
 **Single-factor block** — average the controls into one baseline. `glue::glue_collapse()` builds
 the `(ctrlA + ctrlB + ...)/N` mean; `glue` vectorizes over `TREATMENT_LEVELS` to give one contrast
-per tested group, each vs the same averaged baseline. **Name each contrast with the distinguishing
-token *before* `" vs "`** so the default `stringr::str_remove(" vs .*")` label-stripping yields
-distinct labels:
+per tested group, each vs the same averaged baseline:
 
 ```r
 contrastVector <- glue::glue("{TREATMENT_LEVELS} - {control}",
@@ -774,14 +780,10 @@ contrastVector <- glue::glue("{TREATMENT_LEVELS} - {control}",
                                paste0("(", ., ")/", length(CONTROL_LEVELS))) %>%
   as.character() %>%
   purrr::set_names(glue::glue("{TREATMENT_LEVELS} vs Control"))
-
-contrastList <- contrastVector %>%
-  purrr::map(~ limma::makeContrasts(contrasts = ., levels = design))
 ```
 
 **Crossed block** — average the controls *within* each level of `SECONDARY_FACTOR` (e.g. treatment
-vs the mean control at each dose/timepoint). Group levels are named `{molecule}_{secondaryLevel}`;
-build one averaged contrast per second-factor level. The inner `glue_collapse` keeps the baseline
+vs the mean control at each dose/timepoint). The inner `glue_collapse` keeps the baseline
 N-control-general (not limited to two controls), and the second-factor token stays before `" vs "`
 so it survives label-stripping:
 
@@ -792,14 +794,67 @@ contrastVector <- levels(se$SECONDARY_FACTOR) %>%
                                 glue::glue_collapse(sep = " + ") %>%
                                 paste0("(", ., ")/", length(CONTROL_MOLECULES)))) %>%
   purrr::set_names(glue::glue("{TREATMENT_MOLECULE} {levels(se$SECONDARY_FACTOR)} vs Control"))
+```
+
+**Names that are not syntactic.** `limma::makeContrasts()` errors on a level that is not a syntactic R name (a
+space, `/`, `-`, `+`, parentheses, a leading digit) before it parses the contrast. Only when
+a design column name would not be syntactic (`make.names(x) != x` for a `Group` level, or for a block level such as
+`Plate 1`): wrap each whole token in `make.names()` inside the `glue()` (e.g. `{make.names(TREATMENT_LEVELS)}`; in the
+crossed block `make.names()` of the full `{molecule}_{secondaryLevel}` token), apply it to every design column name, and
+keep the readable names in `set_names()` and in `se`. Check that it keeps the group names distinct:
+
+```r
+stopifnot(!anyDuplicated(make.names(levels(se$Group))))
+```
+
+On that converted path, compare `make.names(Group)` with the tokens wherever a step below matches
+samples to them (`usedGroups`, `seFit`, the per-contrast GSEA `keep`, the heatmap `contrastGroups`).
+
+The groups the contrasts use, and the samples the DGE fits. `se` stays whole for the plots, the caches and
+`makeDGEdata()`:
+
+```r
+usedGroups <- limma::makeContrasts(contrasts = contrastVector,   # the whole vector goes to contrasts =
+                                   levels = levels(se$Group)) %>%  # converted path: make.names(levels(se$Group))
+  {rownames(.)[rowSums(. != 0) > 0]}
+
+seFit <- se %>%
+  {if(dge_samples == "used_groups"){
+    dplyr::filter(., Group %in% usedGroups) %>%   # converted path: make.names(Group) %in% usedGroups
+      dplyr::mutate(Group = forcats::fct_drop(Group))
+  }else{
+    .
+  }}
+```
+
+Build the design from `seFit` and strip the `Group` prefix so contrast strings read as the group levels themselves.
+`droplevels()` drops a block level the subset emptied; leave out of the formula any term besides `Group` that has a
+single value in `seFit` (it is constant there):
+
+```r
+design <- seFit %>%
+  SummarizedExperiment::colData() %>%
+  tibble::as_tibble(.name_repair = make.names) %>%
+  droplevels() %>%
+  stats::model.matrix(object = ~ 0 + Group, data = .)   # fixed-effect blocks (incl. Batch Option B) go in the FORMULA here: ~ 0 + Group + BLOCK
+
+colnames(design) <- stringr::str_remove(colnames(design), "^Group")   # converted path: make.names() of the result
+
+stopifnot("design is not full rank on the fitted samples" = qr(design)$rank == ncol(design))
 
 contrastList <- contrastVector %>%
   purrr::map(~ limma::makeContrasts(contrasts = ., levels = design))
 ```
 
+**Rank check.** With a block term, the used groups can lose the only group that linked two blocks (e.g. the treated
+groups sit in one batch, the controls in another, and only an unused group spans both): treatment and block can then
+no longer be told apart, and the `stopifnot()` fails. Check the rank when you build the design: if it fails, use all
+samples for the DGE (`dge_samples <- "all_groups"`) and say so in the method text; if the all-sample design is not full
+rank either, the design itself is confounded: stop and tell the user.
+
 For crossed volcano grids, use Pattern 4's count-layer step, adapting `tidyContrasts()`, the column list, and the facet formula to the custom contrast names (e.g. `molecule ~ dose`).
 
-Run voom with the custom design + contrast list, then build the DGE data and significance tibble
+Run voom on `seFit` with the custom design + contrast list, then build the DGE data and significance tibble
 exactly as the other patterns. **A custom `design =` bypasses `block =`/`covariates =`** (`runVoom`
 builds the model from your matrix, not from those arguments — verified: only the non-custom path
 consumes them), so a `block = "BLOCK"` passed alongside a custom design is **silently ignored**. A
@@ -812,7 +867,7 @@ step regardless), so `dc.block = "BLOCK"` works with a custom design and `dc.blo
 
 ```r
 # compute chunk (build + save; no printing)
-voomList <- se %>%
+voomList <- seFit %>%
   augere.de::runVoom(design = design,
                      contrasts = contrastList,
                      assay = "counts",
@@ -831,53 +886,80 @@ sigTibble %>%
   basicBulk::printSigTibble()
 ```
 
-GSEA loops `augere.gsea::runContrast()` over the **same `contrastList`**, passing the full `design` and the
-**single `contrast = .x`** (the GSEA analogue of the `runVoom` call above — `runContrast` takes
-one contrast at a time, so loop with `imap`). Coefficients for groups a contrast doesn't reference
-are zero, so camera/fry test only the intended comparison. The `contrastList` names carry through
-`imap` into `GSEAlist`, so no separate `set_names` is needed:
+### GSEA
+
+GSEA loops `augere.gsea::runContrast()` over the **same `contrastList`** on `seFit` (the SE `design` was built
+from), one `contrast = .x` at a time (`runContrast` takes one contrast, so loop with `imap`; the `contrastList` names
+carry through into `GSEAlist`). `gsea_fit` picks the form: `"per_contrast"` fits each contrast on only the groups it
+compares (its non-zero coefficients; `design`'s rows are in `seFit`'s sample order, so one logical `keep` indexes
+both), `"all_groups"` on the full `design` (the zero coefficients set which groups each contrast compares). Pass the
+same `dc.block` as the DGE when it uses one:
 
 ```r
 set.seed(100)
 GSEAlist <- contrastList %>%
-  purrr::imap(~ augere.gsea::runContrast(se,
-                                         sets = gene.sets,
-                                         design = design,
-                                         contrast = .x,
-                                         methods = gsea_methods,
-                                         assay = "counts",
-                                         output.dir = tempfile(),
-                                         save.results = FALSE),
-              .progress = TRUE) %>%
+  {if(gsea_fit == "per_contrast"){
+    purrr::imap(., ~ {
+      used <- rownames(.x)[.x[, 1] != 0]   # the groups this contrast compares
+      keep <- seFit$Group %in% used        # converted path: make.names(seFit$Group) %in% used
+
+      augere.gsea::runContrast(seFit[, keep],
+                               sets = gene.sets,
+                               design = design[keep, used],
+                               contrast = .x[used, , drop = FALSE],
+                               methods = gsea_methods,
+                               assay = "counts",
+                               output.dir = tempfile(),
+                               save.results = FALSE)
+    }, .progress = TRUE)
+  }else{
+    purrr::imap(., ~ augere.gsea::runContrast(seFit,
+                                              sets = gene.sets,
+                                              design = design,
+                                              contrast = .x,
+                                              methods = gsea_methods,
+                                              assay = "counts",
+                                              output.dir = tempfile(),
+                                              save.results = FALSE),
+                .progress = TRUE)
+  }} %>%
   basicBulk::tidyGSEAlist(GSEAmethod = gsea_methods)
 ```
 
-To restrict each GSEA fit to *only* the groups its contrast references (instead of the full
-design — e.g. to estimate variance within just the compared groups), identify those groups from
-the contrast's non-zero coefficients and subset the samples, design columns, and contrast rows
-together. `design`'s rows are in `se`'s column (sample) order — it was built from
-`colData(se)` without reordering — so the same logical `keep` indexes both safely:
+**When the design has terms besides `Group`** (`+ BLOCK`), `design[keep, used]` would drop them, so in the
+`"per_contrast"` form rebuild each contrast's design from its own samples the way `design` was built (`droplevels()`,
+a term with a single value in those samples left out), and fit that contrast on the full design instead when its
+compared groups cannot be told apart from the block within those samples (say so in the method text):
 
 ```r
-set.seed(100)
-GSEAlist <- contrastList %>%
-  purrr::imap(~ {
-    used <- rownames(.x)[.x[, 1] != 0]          # group levels this contrast references
-    keep <- se$Group %in% used                  # samples in those groups
+    purrr::imap(., ~ {
+      used <- rownames(.x)[.x[, 1] != 0]
+      seContrast <- seFit[, seFit$Group %in% used]   # converted path: make.names(seFit$Group) %in% used
+      cdContrast <- seContrast %>%
+        SummarizedExperiment::colData() %>%
+        tibble::as_tibble(.name_repair = make.names) %>%   # syntactic names, as in the design formula
+        droplevels()
+      terms <- c("BLOCK") %>%                          # the design's terms besides Group
+        purrr::keep(~ dplyr::n_distinct(cdContrast[[.x]]) > 1)
+      designContrast <- cdContrast %>%
+        stats::model.matrix(object = stats::reformulate(c("0", "Group", terms)), data = .)
+      colnames(designContrast) <- stringr::str_remove(colnames(designContrast), "^Group")   # converted path: make.names()
+      own <- qr(designContrast)$rank == ncol(designContrast)   # FALSE: fit this contrast on the full design
 
-    augere.gsea::runContrast(se[, keep],
-                             sets = gene.sets,
-                             design = design[keep, used],
-                             contrast = .x[used, , drop = FALSE],
-                             methods = gsea_methods,
-                             assay = "counts",
-                             output.dir = tempfile(),
-                             save.results = FALSE)
-  }, .progress = TRUE) %>%
-  basicBulk::tidyGSEAlist(GSEAmethod = gsea_methods)
+      augere.gsea::runContrast({if(own){seContrast}else{seFit}},
+                               sets = gene.sets,
+                               design = {if(own){designContrast}else{design}},
+                               contrast = limma::makeContrasts(contrasts = contrastVector[[.y]],
+                                                               levels = {if(own){designContrast}else{design}}),
+                               methods = gsea_methods,
+                               assay = "counts",
+                               output.dir = tempfile(),
+                               save.results = FALSE)
+    }, .progress = TRUE)
 ```
 
-The full-design form above is simpler and sufficient in most cases.
+The GSEA cache key includes `gsea_fit` (`references/output-saving.md` → After GSEA), so switching or comparing the two
+forms recomputes.
 
 **Heatmaps (SKILL.md Section 6).** `basicHeatmap(contrast =)` takes both groups from the contrast name, which an
 averaged `... vs Control` name doesn't give, so build each per-contrast heatmap from the groups its contrast
@@ -891,7 +973,7 @@ contrastGroups <- contrastList %>%
 heatList <- names(contrastList) %>%
   purrr::set_names(stringr::str_remove(., " vs .*")) %>%
   purrr::map(~ se %>%
-               dplyr::filter(Group %in% contrastGroups[[.x]]) %>%
+               dplyr::filter(Group %in% contrastGroups[[.x]]) %>%   # converted path: make.names(Group) %in% ...
                basicBulk::basicHeatmap(se = .,
                                        sigTibble = sigTibble %>%
                                          dplyr::filter(contrast == .x),

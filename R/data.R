@@ -18,9 +18,9 @@
 #' @title airwayGSEA example data
 #' @description Example tidied GSEA results (the object produced by
 #'  [tidyGSEAlist()]) for the basicBulk workflow, built by running
-#'  camera on the expression-filtered genes of the full normalized airway
-#'  data against the Reactome gene sets
-#'  from [getReactome()] for each of the three contrasts. It is a named list of
+#'  camera for each of the three contrasts on that contrast's samples alone
+#'  (genes expression-filtered and normalized within the pair) against the
+#'  Reactome gene sets from [getReactome()]. It is a named list of
 #'  one tibble per contrast, with columns `Database`, `Term`, `NumGenes`,
 #'  `Direction`, `PValue`, and `FDR`.
 #' @format A named `list` of three tibbles, one per contrast.

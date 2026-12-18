@@ -35,10 +35,9 @@ runPCA <- function(se,
 #' @param alpha Numeric specifying alpha for points
 #' @inheritParams PCAtools::biplot
 #' @inheritDotParams PCAtools::biplot
-#' @inheritParams ggsci::scale_color_d3
+#' @param palette Character specifying the \link[ggsci]{pal_d3} palette for up to 10 groups (see \link{groupColors})
 #' @return A ggplot2
 #' @import PCAtools
-#' @importFrom ggsci scale_color_d3
 #' @importFrom magrittr %>%
 #' @export
 #'
@@ -81,7 +80,10 @@ PCAplot <- function(se,
                      xlab = paste0(x, " (", round(PCA$variance[x], digits = 2), "%)"),
                      ylab = paste0(y, " (", round(PCA$variance[y], digits = 2), "%)"),
                      ...) +
-    ggsci::scale_color_d3(palette, alpha = alpha) +
+    ggplot2::scale_color_manual(values = basicBulk::groupColors(PCA$metadata[[colby]],
+                                                                palette = palette,
+                                                                alpha = alpha),
+                                na.value = NA) +
     ggplot2::theme_bw() +
     ggplot2::theme(legend.position = legendPosition,
                    legend.box = "vertical",

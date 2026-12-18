@@ -46,13 +46,7 @@ PCAplot(
 
 \item{legendIconSize}{Size of plot legend icons / symbols.}
 
-\item{palette}{Palette type. There are four available options:
-\itemize{
-\item \code{"category10"} (10-color palette).
-\item \code{"category20"} (20-color palette).
-\item \code{"category20b"} (20-color palette).
-\item \code{"category20c"} (20-color palette).
-}}
+\item{palette}{Character specifying the \link[ggsci]{pal_d3} palette for up to 10 groups (see \link{groupColors})}
 
 \item{x}{A principal component to plot on x-axis. All principal component
 names are stored in pcaobj$label.}
